@@ -112,25 +112,71 @@ export function startBackgroundReview({
   return { started: true, lockKey };
 }
 
+const ALLOWED_PR_ACTIONS = new Set(["opened", "synchronize", "reopened", "ready_for_review"]);
+const ALLOWED_COMMAND_ROLES = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const COMMAND_REGEX = /^\s*@mergemind\s+review\b/i;
+
+export function classifyWebhookEvent(headers = {}, body = {}) {
+  const event = headers["x-github-event"];
+
+  if (event === "pull_request") {
+    const action = body?.action;
+    if (!ALLOWED_PR_ACTIONS.has(action)) {
+      return { shouldReview: false, status: 200, reason: `action:${action || "none"}` };
+    }
+    // Skip draft PRs (just like CodeRabbit) until marked ready_for_review.
+    if (body?.pull_request?.draft === true && action !== "ready_for_review") {
+      return { shouldReview: false, status: 200, reason: "draft" };
+    }
+    const parsedRepo = parseRepoFullName(body?.repository?.full_name);
+    const prNumber = parsePositiveInt(body?.pull_request?.number);
+    if (!parsedRepo || !prNumber) {
+      return { shouldReview: false, status: 400, error: "Malformed pull_request webhook payload" };
+    }
+    return { shouldReview: true, parsedRepo, prNumber, trigger: `pr:${action}` };
+  }
+
+  if (event === "issue_comment") {
+    if (body?.action !== "created") {
+      return { shouldReview: false, status: 200, reason: `comment-action:${body?.action || "none"}` };
+    }
+    // Ignore non-PR issue comments and bot comments (prevents self-trigger loops).
+    if (!body?.issue?.pull_request) {
+      return { shouldReview: false, status: 200, reason: "not-a-pr" };
+    }
+    if (body?.sender?.type === "Bot") {
+      return { shouldReview: false, status: 200, reason: "bot-sender" };
+    }
+    const commentText = typeof body?.comment?.body === "string" ? body.comment.body : "";
+    if (!COMMAND_REGEX.test(commentText)) {
+      return { shouldReview: false, status: 200, reason: "no-command" };
+    }
+    const role = String(body?.comment?.author_association || "").toUpperCase();
+    if (!ALLOWED_COMMAND_ROLES.has(role)) {
+      return { shouldReview: false, status: 200, reason: `unauthorized-role:${role || "NONE"}` };
+    }
+    const parsedRepo = parseRepoFullName(body?.repository?.full_name);
+    const prNumber = parsePositiveInt(body?.issue?.number);
+    if (!parsedRepo || !prNumber) {
+      return { shouldReview: false, status: 400, error: "Malformed issue_comment webhook payload" };
+    }
+    return { shouldReview: true, parsedRepo, prNumber, trigger: "comment:@mergemind" };
+  }
+
+  return { shouldReview: false, status: 200, reason: `event:${event || "none"}` };
+}
+
 // Express handler for verified GitHub webhook events (never accepts userId from `next`!).
 export function handleWebhookEvent(req, res) {
-  const event = req.headers["x-github-event"];
-  if (event !== "pull_request") {
-    return res.status(200).json({ ignored: true, reason: `event:${event || "none"}` });
+  const decision = classifyWebhookEvent(req.headers, req.body);
+  if (!decision.shouldReview) {
+    if (decision.error) {
+      return res.status(decision.status).json({ error: decision.error });
+    }
+    return res.status(decision.status).json({ ignored: true, reason: decision.reason });
   }
 
-  const action = req.body?.action;
-  if (action !== "opened" && action !== "synchronize" && action !== "reopened") {
-    return res.status(200).json({ ignored: true, reason: `action:${action || "none"}` });
-  }
-
-  const parsedRepo = parseRepoFullName(req.body?.repository?.full_name);
-  const prNumber = parsePositiveInt(req.body?.pull_request?.number);
-
-  if (!parsedRepo || !prNumber) {
-    return res.status(400).json({ error: "Malformed pull_request webhook payload" });
-  }
-
+  const { parsedRepo, prNumber, trigger } = decision;
   const io = req.app.get("io");
   const outcome = startBackgroundReview({
     io,
@@ -147,6 +193,7 @@ export function handleWebhookEvent(req, res) {
       message: "Review already in progress",
       repo: parsedRepo.fullName,
       prNumber,
+      trigger,
     });
   }
 
@@ -154,6 +201,7 @@ export function handleWebhookEvent(req, res) {
     message: "Review started",
     repo: parsedRepo.fullName,
     prNumber,
+    trigger,
   });
 }
 

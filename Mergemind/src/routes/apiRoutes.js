@@ -7,6 +7,9 @@ import {
   listReviews,
   getReview,
   getStats,
+  getWebhookStatus,
+  enableWebhook,
+  disableWebhook,
 } from "../controllers/githubApiController.js";
 import { handleManualReviewTrigger } from "../controllers/reviewController.js";
 
@@ -26,6 +29,9 @@ router.get("/reviews", listReviews);
 router.get("/reviews/:id", getReview);
 router.get("/repos", listRepos);
 router.get("/repos/:owner/:repo/pulls", listPulls);
+router.get("/repos/:owner/:repo/webhook", getWebhookStatus);
+router.post("/repos/:owner/:repo/webhook", triggerLimiter, enableWebhook);
+router.delete("/repos/:owner/:repo/webhook", triggerLimiter, disableWebhook);
 router.post("/trigger-review", triggerLimiter, handleManualReviewTrigger);
 
 export default router;

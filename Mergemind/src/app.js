@@ -32,7 +32,7 @@ app.use(
       return callback(new Error(`Origin not allowed by CORS: ${origin}`));
     },
     credentials: true,
-    methods: ["GET", "POST", "OPTIONS"],
+    methods: ["GET", "POST", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
   })
 );

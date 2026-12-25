@@ -1,4 +1,11 @@
-import { getUserRepos, getRepoPulls } from "../services/githubService.js";
+import {
+  getUserRepos,
+  getRepoPulls,
+  getRepoWebhookStatus,
+  upsertRepoWebhook,
+  removeRepoWebhook,
+} from "../services/githubService.js";
+import { env } from "../config/env.js";
 import { getSessionRepoCache, setSessionRepoCache } from "../services/sessionStore.js";
 import { getReviewsForUser, getReviewByIdForUser, getStatsForUser } from "../services/persistenceStore.js";
 import { parseRepoFullName } from "../utils/validators.js";
@@ -74,4 +81,82 @@ export async function getStats(req, res) {
   const rawTz = Number.parseInt(req.query.tzOffset, 10);
   const tzOffset = Number.isFinite(rawTz) ? rawTz : 0;
   return res.json(getStatsForUser(req.user.id, accessible, tzOffset));
+}
+
+function getWebhookTargetUrl() {
+  return `${env.backendUrl}/webhook`;
+}
+
+export async function getWebhookStatus(req, res) {
+  const parsedRepo = parseRepoFullName(`${req.params.owner}/${req.params.repo}`);
+  if (!parsedRepo) {
+    return res.status(400).json({ error: "Invalid repository owner or name." });
+  }
+  const url = getWebhookTargetUrl();
+  try {
+    const status = await getRepoWebhookStatus(req.user.githubToken, parsedRepo.fullName, url);
+    return res.json({
+      ...status,
+      url,
+      serverSecretReady: Boolean(env.githubWebhookSecret),
+    });
+  } catch (err) {
+    const httpStatus = err.response?.status;
+    if (httpStatus === 403 || httpStatus === 404) {
+      return res.status(httpStatus).json({
+        error: "Admin access is required on this repository to manage webhooks.",
+      });
+    }
+    return res.status(502).json({ error: "Failed to check webhook status on GitHub." });
+  }
+}
+
+export async function enableWebhook(req, res) {
+  const parsedRepo = parseRepoFullName(`${req.params.owner}/${req.params.repo}`);
+  if (!parsedRepo) {
+    return res.status(400).json({ error: "Invalid repository owner or name." });
+  }
+  if (!env.githubWebhookSecret) {
+    return res.status(503).json({
+      error: "Server is missing GITHUB_WEBHOOK_SECRET. Configure it in Render first.",
+    });
+  }
+  const url = getWebhookTargetUrl();
+  try {
+    const result = await upsertRepoWebhook(
+      req.user.githubToken,
+      parsedRepo.fullName,
+      url,
+      env.githubWebhookSecret
+    );
+    return res.json({ ...result, active: true, url });
+  } catch (err) {
+    const httpStatus = err.response?.status;
+    if (httpStatus === 403 || httpStatus === 404) {
+      return res.status(httpStatus).json({
+        error: "Admin access is required on this repository to install a webhook.",
+      });
+    }
+    return res.status(502).json({ error: "Failed to enable auto-review webhook on GitHub." });
+  }
+}
+
+export async function disableWebhook(req, res) {
+  const parsedRepo = parseRepoFullName(`${req.params.owner}/${req.params.repo}`);
+  if (!parsedRepo) {
+    return res.status(400).json({ error: "Invalid repository owner or name." });
+  }
+  const url = getWebhookTargetUrl();
+  try {
+    const result = await removeRepoWebhook(req.user.githubToken, parsedRepo.fullName, url);
+    return res.json({ ...result, enabled: false, active: false, url });
+  } catch (err) {
+    const httpStatus = err.response?.status;
+    if (httpStatus === 403 || httpStatus === 404) {
+      return res.status(httpStatus).json({
+        error: "Admin access is required on this repository to remove a webhook.",
+      });
+    }
+    return res.status(502).json({ error: "Failed to disable webhook on GitHub." });
+  }
 }

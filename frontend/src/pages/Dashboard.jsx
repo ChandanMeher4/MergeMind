@@ -11,6 +11,7 @@ import {
   Terminal,
   ExternalLink,
   AlertCircle,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api, extractErrorMessage } from '../services/api';
@@ -41,6 +42,13 @@ export default function Dashboard() {
   const [healthScore, setHealthScore] = useState(null);
   const [commentUrl, setCommentUrl] = useState(null);
   const [webhookCopied, setWebhookCopied] = useState(false);
+  const [autoReview, setAutoReview] = useState({
+    loading: false,
+    saving: false,
+    enabled: false,
+    error: '',
+    checkedRepo: '',
+  });
 
   const socketRef = useRef(null);
   const bottomRef = useRef(null);
@@ -96,6 +104,29 @@ export default function Dashboard() {
       })
       .finally(() => {
         if (!cancelled) setIsLoadingPulls(false);
+      });
+
+    api
+      .get(`/api/repos/${encodeURIComponent(repoObj.owner.login)}/${encodeURIComponent(repoObj.name)}/webhook`)
+      .then((res) => {
+        if (cancelled) return;
+        setAutoReview({
+          loading: false,
+          saving: false,
+          enabled: Boolean(res.data?.enabled),
+          error: '',
+          checkedRepo: selectedRepo,
+        });
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setAutoReview({
+          loading: false,
+          saving: false,
+          enabled: false,
+          error: extractErrorMessage(err, 'Unable to check auto-review status.'),
+          checkedRepo: selectedRepo,
+        });
       });
 
     return () => {
@@ -225,8 +256,40 @@ export default function Dashboard() {
     setDataError('');
     if (nextRepo && isAuthenticated) {
       setIsLoadingPulls(true);
+      setAutoReview({ loading: true, saving: false, enabled: false, error: '', checkedRepo: '' });
     } else {
       setIsLoadingPulls(false);
+      setAutoReview({ loading: false, saving: false, enabled: false, error: '', checkedRepo: '' });
+    }
+  };
+
+  const handleToggleAutoReview = async () => {
+    const repoObj = repos.find((r) => r.full_name === selectedRepo);
+    if (!repoObj || autoReview.saving) return;
+
+    const targetEnabled = !autoReview.enabled;
+    setAutoReview((prev) => ({ ...prev, saving: true, error: '' }));
+    const endpoint = `/api/repos/${encodeURIComponent(repoObj.owner.login)}/${encodeURIComponent(repoObj.name)}/webhook`;
+
+    try {
+      if (targetEnabled) {
+        await api.post(endpoint);
+      } else {
+        await api.delete(endpoint);
+      }
+      setAutoReview({
+        loading: false,
+        saving: false,
+        enabled: targetEnabled,
+        error: '',
+        checkedRepo: selectedRepo,
+      });
+    } catch (err) {
+      setAutoReview((prev) => ({
+        ...prev,
+        saving: false,
+        error: extractErrorMessage(err, 'Failed to update auto-review webhook.'),
+      }));
     }
   };
 
@@ -375,6 +438,44 @@ export default function Dashboard() {
                   'Trigger Analysis'
                 )}
               </button>
+
+              {/* One-click CodeRabbit-style Auto-Review Webhook Toggle */}
+              {selectedRepo && (
+                <div className="mt-2 p-3.5 rounded-2xl bg-surface/80 border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Zap className={`w-4 h-4 ${autoReview.enabled ? 'text-success' : 'text-text-muted'}`} />
+                      <span className="text-xs font-semibold text-white">Auto-Review PRs</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleToggleAutoReview}
+                      disabled={autoReview.loading || autoReview.saving}
+                      className={`text-xs font-semibold px-3 py-1 rounded-full border transition-all disabled:opacity-50 ${
+                        autoReview.enabled
+                          ? 'bg-success/15 text-success border-success/40 hover:bg-danger/15 hover:text-danger hover:border-danger/40'
+                          : 'bg-primary/20 text-indigo-300 border-primary/40 hover:bg-primary/35'
+                      }`}
+                    >
+                      {autoReview.loading
+                        ? 'Checking...'
+                        : autoReview.saving
+                          ? 'Updating...'
+                          : autoReview.enabled
+                            ? 'ON'
+                            : 'Enable'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-text-muted leading-relaxed">
+                    {autoReview.enabled
+                      ? 'Active! New PRs & pushes auto-review with instant 👀 status, skip drafts, and accept @mergemind review comments.'
+                      : 'Install the webhook automatically in one click — no manual GitHub setup needed (requires repo admin access).'}
+                  </p>
+                  {autoReview.error && (
+                    <p className="text-[11px] text-red-300">{autoReview.error}</p>
+                  )}
+                </div>
+              )}
             </form>
           )}
 

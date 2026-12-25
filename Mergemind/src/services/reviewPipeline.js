@@ -1,7 +1,19 @@
 import { env } from "../config/env.js";
 import { callMcpTool } from "../mcp/client/mcpClient.js";
+import {
+  addPRReaction,
+  findMergeMindComment,
+  postPRComment,
+  updatePRComment,
+} from "./githubService.js";
 import { generatePRSummary, reviewDiffChunk } from "./llmService.js";
-import { formatReviewComment, buildInlineReviewComments } from "./reviewFormatter.js";
+import {
+  MERGEMIND_COMMENT_MARKER,
+  formatInProgressComment,
+  formatErrorComment,
+  formatReviewComment,
+  buildInlineReviewComments,
+} from "./reviewFormatter.js";
 import { chunkUnifiedDiff } from "../utils/diffChunker.js";
 import { parseReviewOutput, deduplicateIssues, computeHealthScore } from "../utils/reviewParser.js";
 import { createTokenTracker } from "../utils/tokenTracker.js";
@@ -32,17 +44,47 @@ export async function runReviewPipeline({
   const tokens = createTokenTracker(env.llm.model);
   const authArg = githubToken ? { token: githubToken } : {};
 
+  // Instant CodeRabbit-style acknowledgement: react with eyes + post/update live status comment.
+  let liveCommentId = null;
+  let liveCommentUrl = null;
+  await Promise.allSettled([
+    addPRReaction(repo, prNumber, "eyes", githubToken),
+    (async () => {
+      try {
+        const existing = await findMergeMindComment(repo, prNumber, MERGEMIND_COMMENT_MARKER, githubToken);
+        const placeholderBody = formatInProgressComment(repo, prNumber);
+        if (existing?.id) {
+          try {
+            const updated = await updatePRComment(repo, existing.id, placeholderBody, githubToken);
+            liveCommentId = updated.id;
+            liveCommentUrl = updated.html_url;
+            return;
+          } catch {
+            // Fall through to creating a new comment if previous comment isn't editable by this token.
+          }
+        }
+        const created = await postPRComment(repo, prNumber, placeholderBody, githubToken);
+        liveCommentId = created.id;
+        liveCommentUrl = created.html_url;
+      } catch (err) {
+        log.debug("Could not post placeholder PR comment", { repo, prNumber, error: err.message });
+      }
+    })(),
+  ]);
+
   onProgress({
     status: "Fetching pull request metadata & diff...",
     progress: 10,
     log: `Starting review for ${repo}#${prNumber}`,
+    ...(liveCommentUrl ? { commentUrl: liveCommentUrl } : {}),
   });
 
-  // Fetch metadata and diff via github-mcp in parallel
-  const [metaRes, diffRes] = await Promise.all([
-    callMcpTool("getPrMetadata", { repo, prNumber, ...authArg }),
-    callMcpTool("getPrDiff", { repo, prNumber, ...authArg }),
-  ]);
+  try {
+    // Fetch metadata and diff via github-mcp in parallel
+    const [metaRes, diffRes] = await Promise.all([
+      callMcpTool("getPrMetadata", { repo, prNumber, ...authArg }),
+      callMcpTool("getPrDiff", { repo, prNumber, ...authArg }),
+    ]);
 
   let metadata = null;
   try {
@@ -241,16 +283,32 @@ export async function runReviewPipeline({
     log: "Publishing full review summary comment...",
   });
 
-  let commentUrl = null;
+  let commentUrl = liveCommentUrl;
   try {
-    const commentRes = await callMcpTool("postReviewComment", {
-      repo,
-      prNumber,
-      body: commentBody,
-      ...authArg,
-    });
-    const parsedComment = JSON.parse(commentRes.content?.[0]?.text || "{}");
-    commentUrl = parsedComment.html_url || null;
+    if (liveCommentId) {
+      try {
+        const updated = await updatePRComment(repo, liveCommentId, commentBody, githubToken);
+        commentUrl = updated.html_url || liveCommentUrl;
+      } catch {
+        const commentRes = await callMcpTool("postReviewComment", {
+          repo,
+          prNumber,
+          body: commentBody,
+          ...authArg,
+        });
+        const parsedComment = JSON.parse(commentRes.content?.[0]?.text || "{}");
+        commentUrl = parsedComment.html_url || liveCommentUrl;
+      }
+    } else {
+      const commentRes = await callMcpTool("postReviewComment", {
+        repo,
+        prNumber,
+        body: commentBody,
+        ...authArg,
+      });
+      const parsedComment = JSON.parse(commentRes.content?.[0]?.text || "{}");
+      commentUrl = parsedComment.html_url || null;
+    }
   } catch (err) {
     log.error("Failed to post final GitHub summary comment", {
       repo,
@@ -274,4 +332,15 @@ export async function runReviewPipeline({
     inlinePostedCount,
     commentUrl,
   };
+  } catch (err) {
+    if (liveCommentId) {
+      await updatePRComment(
+        repo,
+        liveCommentId,
+        formatErrorComment(repo, prNumber, err.message),
+        githubToken
+      ).catch(() => {});
+    }
+    throw err;
+  }
 }
