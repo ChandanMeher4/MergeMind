@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" fill="none">
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#181A20" stroke-width="1"/>
+    </pattern>
+    <linearGradient id="accentFade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#22C55E" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#22C55E" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="cardClip">
+      <rect x="748" y="48" width="484" height="264" rx="8"/>
+    </clipPath>
+  </defs>
+
+  <!-- Base graphite canvas -->
+  <rect width="1280" height="360" rx="12" fill="#0D0E11"/>
+  <rect width="1280" height="360" rx="12" fill="url(#grid)"/>
+  <rect x="0.5" y="0.5" width="1279" height="359" rx="11.5" stroke="#22242B"/>
+
+  <!-- Subtle top emerald hairline -->
+  <rect x="48" y="0" width="260" height="2" fill="url(#accentFade)"/>
+
+  <!-- Architectural corner crosshairs -->
+  <path d="M24 32 H40 M32 24 V40" stroke="#2C303A" stroke-width="1"/>
+  <path d="M1240 32 H1256 M1248 24 V40" stroke="#2C303A" stroke-width="1"/>
+  <path d="M24 328 H40 M32 320 V336" stroke="#2C303A" stroke-width="1"/>
+  <path d="M1240 328 H1256 M1248 320 V336" stroke="#2C303A" stroke-width="1"/>
+
+  <!-- Left: Brand mark + version badge -->
+  <g transform="translate(56, 56)">
+    <rect x="0" y="0" width="36" height="36" rx="8" fill="#17191E" stroke="#2A2D36"/>
+    <path d="M9 26V10h4l5 10.2L23 10h4v16h-3.4V16.6L19.1 25h-2.2l-4.5-8.4V26H9Z" fill="#22C55E"/>
+    <text x="50" y="24" fill="#E7E9ED" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="19" font-weight="600" letter-spacing="-0.4">MergeMind</text>
+    <rect x="166" y="7" width="60" height="22" rx="4" fill="#17191E" stroke="#22242B"/>
+    <text x="196" y="22" text-anchor="middle" fill="#22C55E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600">v2.0.0</text>
+  </g>
+
+  <!-- Left: Headline -->
+  <text x="56" y="148" fill="#E7E9ED" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="40" font-weight="650" letter-spacing="-1.2">Every change deserves</text>
+  <text x="56" y="196" fill="#E7E9ED" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="40" font-weight="650" letter-spacing="-1.2">a closer look.</text>
+
+  <!-- Left: Subheadline -->
+  <text x="56" y="238" fill="#9298A3" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400">GitHub-native AI pull request reviewer built on dual MCP</text>
+  <text x="56" y="261" fill="#9298A3" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="400">servers, repo-isolated Qdrant RAG, and real inline patches.</text>
+
+  <!-- Left: Compact engineering telemetry strip -->
+  <g transform="translate(56, 286)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5">
+    <rect x="0" y="0" width="122" height="26" rx="4" fill="#111216" stroke="#22242B"/>
+    <circle cx="13" cy="13" r="3.5" fill="#22C55E"/>
+    <text x="24" y="17" fill="#B1B5BE">22/22 tests</text>
+
+    <rect x="132" y="0" width="108" height="26" rx="4" fill="#111216" stroke="#22242B"/>
+    <circle cx="145" cy="13" r="3.5" fill="#22C55E"/>
+    <text x="156" y="17" fill="#B1B5BE">0 CVEs</text>
+
+    <rect x="250" y="0" width="150" height="26" rx="4" fill="#111216" stroke="#22242B"/>
+    <text x="262" y="17" fill="#9298A3">MCP · HMAC · AES-GCM</text>
+
+    <rect x="410" y="0" width="174" height="26" rx="4" fill="#111216" stroke="#22242B"/>
+    <text x="422" y="17" fill="#9298A3">React 19 · Express 5</text>
+  </g>
+
+  <!-- Right: Authentic mini PR review console card -->
+  <g clip-path="url(#cardClip)">
+    <rect x="748" y="48" width="484" height="264" rx="8" fill="#111216"/>
+    <!-- Card Header -->
+    <rect x="748" y="48" width="484" height="36" fill="#17191E"/>
+    <line x1="748" y1="84" x2="1232" y2="84" stroke="#22242B"/>
+    <circle cx="766" cy="66" r="4" fill="#22C55E"/>
+    <text x="778" y="70" fill="#E7E9ED" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="600">ChandanMeher4/MergeMind</text>
+    <text x="954" y="70" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5">#19</text>
+    <rect x="1152" y="56" width="66" height="20" rx="4" fill="#261A12" stroke="#5A3318"/>
+    <text x="1185" y="70" text-anchor="middle" fill="#E58B43" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">62 / 100</text>
+
+    <!-- Finding meta row -->
+    <rect x="768" y="100" width="46" height="18" rx="3" fill="#261A12" stroke="#6E3D1C"/>
+    <text x="791" y="113" text-anchor="middle" fill="#E58B43" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" font-weight="700">HIGH</text>
+    <rect x="820" y="100" width="66" height="18" rx="3" fill="#17191E" stroke="#2A2D36"/>
+    <text x="853" y="113" text-anchor="middle" fill="#B1B5BE" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5">SECURITY</text>
+    <text x="896" y="113" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">demo/silly_coffee_shop.js:10</text>
+
+    <!-- Finding title -->
+    <text x="768" y="140" fill="#E7E9ED" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600">SQL Injection Vulnerability in findCoffeeOrder</text>
+
+    <!-- Embedded diff block -->
+    <rect x="768" y="156" width="444" height="106" rx="5" fill="#0D0E11" stroke="#22242B"/>
+    <rect x="768" y="156" width="444" height="22" fill="#14161B"/>
+    <line x1="768" y1="178" x2="1212" y2="178" stroke="#22242B"/>
+    <text x="780" y="171" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5">@@ -8,4 +8,6 @@  inline suggestion</text>
+
+    <!-- Removed line -->
+    <rect x="769" y="179" width="442" height="24" fill="#2A1416"/>
+    <text x="780" y="195" fill="#F87171" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">−  const q = `SELECT * FROM orders WHERE c = '${n}'`;</text>
+
+    <!-- Added lines -->
+    <rect x="769" y="203" width="442" height="24" fill="#102418"/>
+    <text x="780" y="219" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">+  const [rows] = await db.execute(</text>
+    <rect x="769" y="227" width="442" height="24" fill="#102418"/>
+    <text x="780" y="243" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">+    "SELECT * FROM orders WHERE customer = ?", [n]);</text>
+
+    <!-- Footer status -->
+    <circle cx="774" cy="288" r="3" fill="#22C55E"/>
+    <text x="784" y="292" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">Updated comment in place · 3 inline suggestions posted</text>
+    <text x="1212" y="292" text-anchor="end" fill="#22C55E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">25s</text>
+  </g>
+  <rect x="748" y="48" width="484" height="264" rx="8" stroke="#2D303A"/>
+</svg>

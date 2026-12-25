@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="410" viewBox="0 0 1280 410" fill="none">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#565B65"/>
+    </marker>
+    <marker id="arrGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#22C55E"/>
+    </marker>
+  </defs>
+
+  <rect width="1280" height="410" rx="10" fill="#0D0E11" stroke="#22242B"/>
+  <text x="36" y="34" fill="#E7E9ED" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600">MergeMind v2.0.0 — System Architecture</text>
+  <text x="1244" y="34" text-anchor="end" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Vercel  ·  Render  ·  MCP stdio  ·  Qdrant  ·  OpenRouter</text>
+  <line x1="36" y1="48" x2="1244" y2="48" stroke="#22242B"/>
+
+  <!-- Column 1: Frontend (Vercel) -->
+  <rect x="36" y="76" width="236" height="296" rx="8" fill="#111216" stroke="#2A2D36"/>
+  <text x="54" y="102" fill="#22C55E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700">VERCEL · FRONTEND</text>
+  <text x="54" y="122" fill="#E7E9ED" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600">React 19 + Vite 8</text>
+
+  <rect x="52" y="140" width="204" height="36" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="64" y="162" fill="#B1B5BE" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">/  Landing (PR #19 preview)</text>
+
+  <rect x="52" y="186" width="204" height="36" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="64" y="208" fill="#E7E9ED" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">/dashboard  Console + Diff</text>
+
+  <rect x="52" y="232" width="204" height="36" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="64" y="254" fill="#B1B5BE" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">/history  Master-detail</text>
+
+  <rect x="52" y="278" width="204" height="36" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="64" y="300" fill="#B1B5BE" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">/team  Recharts telemetry</text>
+
+  <rect x="52" y="324" width="204" height="34" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="64" y="345" fill="#B1B5BE" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">/repos  Webhook controls</text>
+
+  <!-- Column 2: Backend (Render) -->
+  <rect x="336" y="76" width="328" height="296" rx="8" fill="#111216" stroke="#2A2D36"/>
+  <text x="354" y="102" fill="#22C55E" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700">RENDER · EXPRESS 5 + SOCKET.IO</text>
+  <text x="354" y="122" fill="#E7E9ED" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600">API, Auth &amp; Review Pipeline</text>
+
+  <rect x="352" y="140" width="144" height="44" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="364" y="159" fill="#E7E9ED" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">/auth/github/*</text>
+  <text x="364" y="175" fill="#9298A3" font-family="ui-sans-serif, sans-serif" font-size="10">OAuth + CSRF state</text>
+
+  <rect x="504" y="140" width="144" height="44" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="516" y="159" fill="#E7E9ED" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">/webhook</text>
+  <text x="516" y="175" fill="#9298A3" font-family="ui-sans-serif, sans-serif" font-size="10">HMAC-SHA256 check</text>
+
+  <rect x="352" y="196" width="296" height="44" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="364" y="215" fill="#E7E9ED" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">/api/*  (Bearer JWT + Rate Limiter)</text>
+  <text x="364" y="231" fill="#9298A3" font-family="ui-sans-serif, sans-serif" font-size="10">repos · pulls · webhook CRUD · reviews · stats</text>
+
+  <rect x="352" y="252" width="296" height="50" rx="5" fill="#10291A" stroke="#22C55E" stroke-opacity="0.5"/>
+  <text x="364" y="273" fill="#4ADE80" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="600">reviewPipeline.js</text>
+  <text x="364" y="290" fill="#B1B5BE" font-family="ui-sans-serif, sans-serif" font-size="10">diffChunker → RAG → LLM → parser → formatter</text>
+
+  <rect x="352" y="314" width="144" height="44" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="364" y="333" fill="#E7E9ED" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">sessionStore</text>
+  <text x="364" y="349" fill="#9298A3" font-family="ui-sans-serif, sans-serif" font-size="10">AES-256-GCM tokens</text>
+
+  <rect x="504" y="314" width="144" height="44" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="516" y="333" fill="#E7E9ED" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5">persistenceStore</text>
+  <text x="516" y="349" fill="#9298A3" font-family="ui-sans-serif, sans-serif" font-size="10">atomic JSON · TZ stats</text>
+
+  <!-- Column 3: MCP Child Processes -->
+  <rect x="728" y="76" width="224" height="296" rx="8" fill="#111216" stroke="#2A2D36"/>
+  <text x="746" y="102" fill="#6D9FE0" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700">MCP · QUIET STDIO</text>
+  <text x="746" y="122" fill="#E7E9ED" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600">Zod v4 Tool Servers</text>
+
+  <rect x="744" y="140" width="192" height="106" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="756" y="162" fill="#E7E9ED" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600">github-mcp</text>
+  <text x="756" y="182" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">• getPrMetadata</text>
+  <text x="756" y="198" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">• getPrDiff / listFiles</text>
+  <text x="756" y="214" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">• postReviewComment</text>
+  <text x="756" y="230" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">• postInlineReview</text>
+
+  <rect x="744" y="260" width="192" height="98" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="756" y="282" fill="#E7E9ED" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600">qdrant-mcp</text>
+  <text x="756" y="302" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">• retrieveSimilar</text>
+  <text x="756" y="318" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">• storeChunk</text>
+  <text x="756" y="334" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">• searchByRepo</text>
+
+  <!-- Column 4: External Services -->
+  <rect x="1016" y="76" width="228" height="296" rx="8" fill="#111216" stroke="#2A2D36"/>
+  <text x="1034" y="102" fill="#E5B94F" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700">EXTERNAL SERVICES</text>
+  <text x="1034" y="122" fill="#E7E9ED" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600">Cloud APIs</text>
+
+  <rect x="1032" y="148" width="196" height="62" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="1044" y="172" fill="#E7E9ED" font-family="ui-sans-serif, sans-serif" font-size="12.5" font-weight="600">GitHub REST API</text>
+  <text x="1044" y="191" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">PRs · hooks · reactions</text>
+
+  <rect x="1032" y="222" width="196" height="62" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="1044" y="246" fill="#E7E9ED" font-family="ui-sans-serif, sans-serif" font-size="12.5" font-weight="600">Qdrant Cloud</text>
+  <text x="1044" y="265" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">repo-isolated vectors</text>
+
+  <rect x="1032" y="296" width="196" height="62" rx="5" fill="#17191E" stroke="#22242B"/>
+  <text x="1044" y="320" fill="#E7E9ED" font-family="ui-sans-serif, sans-serif" font-size="12.5" font-weight="600">OpenRouter / LLM</text>
+  <text x="1044" y="339" fill="#9298A3" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10">gpt-4o-mini / OpenAI / Groq</text>
+
+  <!-- Connectors -->
+  <line x1="272" y1="210" x2="334" y2="210" stroke="#22C55E" stroke-width="1.5" marker-end="url(#arrGreen)"/>
+  <text x="303" y="202" text-anchor="middle" fill="#9298A3" font-family="ui-monospace, monospace" font-size="9">REST/WS</text>
+
+  <line x1="664" y1="196" x2="726" y2="196" stroke="#565B65" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="664" y1="300" x2="726" y2="300" stroke="#565B65" stroke-width="1.5" marker-end="url(#arr)"/>
+  <text x="695" y="188" text-anchor="middle" fill="#9298A3" font-family="ui-monospace, monospace" font-size="9">JSON-RPC</text>
+
+  <line x1="952" y1="180" x2="1014" y2="180" stroke="#565B65" stroke-width="1.5" marker-end="url(#arr)"/>
+  <line x1="952" y1="258" x2="1014" y2="258" stroke="#565B65" stroke-width="1.5" marker-end="url(#arr)"/>
+  <path d="M 648 278 L 690 278 L 690 388 L 1130 388 L 1130 360" stroke="#22C55E" stroke-width="1.2" stroke-dasharray="4 3" marker-end="url(#arrGreen)" fill="none"/>
+  <text x="900" y="383" text-anchor="middle" fill="#9298A3" font-family="ui-monospace, monospace" font-size="9">direct LLM call (timeout + retries + real usage)</text>
+</svg>
