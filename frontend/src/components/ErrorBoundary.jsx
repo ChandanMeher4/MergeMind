@@ -1,5 +1,6 @@
 import { Component } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import Button from './shared/Button';
 
 export default class ErrorBoundary extends Component {
   constructor(props) {
@@ -17,20 +18,19 @@ export default class ErrorBoundary extends Component {
     }
 
     return (
-      <div className="min-h-screen bg-background text-text flex items-center justify-center p-6">
-        <div className="glass-panel rounded-3xl p-8 max-w-md w-full text-center space-y-4">
-          <div className="w-12 h-12 rounded-2xl bg-danger/15 border border-danger/30 text-danger flex items-center justify-center mx-auto">
-            <AlertTriangle className="w-6 h-6" />
+      <div className="min-h-screen bg-canvas text-ink flex items-center justify-center p-6">
+        <div className="bg-panel border border-hairline rounded-panel p-6 max-w-md w-full space-y-4">
+          <div className="flex items-center gap-2.5 text-critical">
+            <AlertTriangle className="w-5 h-5 shrink-0" />
+            <h1 className="text-[16px] font-semibold text-ink">Interface error</h1>
           </div>
-          <h1 className="text-2xl font-bold">Something went wrong</h1>
-          <p className="text-sm text-text-muted">{this.state.errorMessage}</p>
-          <button
-            onClick={() => window.location.reload()}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary hover:bg-primary-hover text-white font-medium transition-colors"
-          >
-            <RefreshCw className="w-4 h-4" />
-            Reload Page
-          </button>
+          <p className="text-[13px] text-ink-muted leading-relaxed">
+            {this.state.errorMessage}
+          </p>
+          <Button variant="primary" onClick={() => window.location.reload()}>
+            <RefreshCw className="w-3.5 h-3.5" />
+            Reload workspace
+          </Button>
         </div>
       </div>
     );

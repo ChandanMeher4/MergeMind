@@ -1,60 +1,43 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import {
-  TrendingUp,
-  Shield,
-  Clock,
-  Bug,
-  Zap,
-  Code2,
-  TestTube,
-  BookOpen,
-  AlertTriangle,
-  BarChart3,
-  Trophy,
-  Activity,
-  Layers,
-} from 'lucide-react';
+  ResponsiveContainer,
+  ComposedChart,
+  Bar,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  BarChart,
+  Cell,
+} from 'recharts';
+import { RefreshCw, ShieldAlert, ArrowUpDown } from 'lucide-react';
+import AppShell from '../components/shell/AppShell';
+import Button from '../components/shared/Button';
+import Badge from '../components/shared/Badge';
+import { Skeleton, EmptyState } from '../components/shared/Controls';
 import { useAuth } from '../context/AuthContext';
 import { api, extractErrorMessage } from '../services/api';
-import { formatWeekdayShort, getHealthBadge } from '../utils/formatters';
-import AnimatedCounter from '../components/AnimatedCounter';
+import { formatWeekdayShort, getHealthMeta } from '../utils/formatters';
 
-const categoryIcons = {
-  bug: <Bug className="w-4 h-4" />,
-  security: <Shield className="w-4 h-4" />,
-  performance: <Zap className="w-4 h-4" />,
-  architecture: <Layers className="w-4 h-4" />,
-  quality: <Code2 className="w-4 h-4" />,
-  testing: <TestTube className="w-4 h-4" />,
-  'best-practice': <BookOpen className="w-4 h-4" />,
-};
-
-const categoryColors = {
-  bug: 'text-red-400 bg-red-500/10',
-  security: 'text-amber-400 bg-amber-500/10',
-  performance: 'text-yellow-400 bg-yellow-500/10',
-  architecture: 'text-purple-400 bg-purple-500/10',
-  quality: 'text-indigo-400 bg-indigo-500/10',
-  testing: 'text-cyan-400 bg-cyan-500/10',
-  'best-practice': 'text-emerald-400 bg-emerald-500/10',
-};
-
-const categoryBarColor = {
-  security: 'bg-amber-500/75',
-  bug: 'bg-red-500/75',
-  performance: 'bg-yellow-500/75',
-  architecture: 'bg-purple-500/75',
-  quality: 'bg-indigo-500/75',
-  testing: 'bg-cyan-500/75',
-  'best-practice': 'bg-emerald-500/75',
-};
-
-const fadeUp = {
-  initial: { opacity: 0, y: 18 },
-  animate: { opacity: 1, y: 0 },
-};
+function ChartTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="rounded-control bg-panel border border-strong px-3 py-2 shadow-xl text-[11px] font-mono space-y-1">
+      <div className="text-ink font-medium">{label}</div>
+      {payload.map((entry) => (
+        <div key={entry.dataKey} className="flex items-center justify-between gap-4">
+          <span className="flex items-center gap-1.5 text-ink-secondary">
+            <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: entry.color }} />
+            {entry.name}
+          </span>
+          <span className="text-ink tabular-nums">{entry.value}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function TeamHealth() {
   const navigate = useNavigate();
@@ -62,6 +45,28 @@ export default function TeamHealth() {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [lastUpdated, setLastUpdated] = useState('');
+  const [sortCol, setSortCol] = useState('issuesPerPr');
+  const [sortDir, setSortDir] = useState('desc');
+
+  const fetchStats = async (cancelledRef = { current: false }) => {
+    // Preserve exact JS getTimezoneOffset() convention (-330 for IST).
+    const tzOffset = new Date().getTimezoneOffset();
+    try {
+      const res = await api.get('/api/stats', { params: { tzOffset } });
+      if (!cancelledRef.current) {
+        setStats(res.data);
+        setError('');
+        setLastUpdated(new Date().toLocaleTimeString('en-GB', { hour12: false }));
+      }
+    } catch (err) {
+      if (!cancelledRef.current) {
+        setError(extractErrorMessage(err, 'Failed to load team telemetry.'));
+      }
+    } finally {
+      if (!cancelledRef.current) setLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (isVerifying) return;
@@ -70,330 +75,432 @@ export default function TeamHealth() {
       return;
     }
 
-    const tzOffset = new Date().getTimezoneOffset();
-    let cancelled = false;
-
-    const fetchStats = async () => {
-      try {
-        const res = await api.get('/api/stats', { params: { tzOffset } });
-        if (!cancelled) {
-          setStats(res.data);
-          setError('');
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(extractErrorMessage(err, 'Failed to load team insights.'));
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-
-    fetchStats();
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'visible') fetchStats();
-    }, 15000);
-
+    const ref = { current: false };
+    fetchStats(ref);
+    const id = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchStats(ref);
+    }, 30000);
     return () => {
-      cancelled = true;
-      clearInterval(interval);
+      ref.current = true;
+      clearInterval(id);
     };
   }, [isAuthenticated, isVerifying, navigate]);
 
-  if (isVerifying || loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center pt-20">
-        <div className="flex flex-col items-center gap-3 text-text-muted">
-          <div className="w-10 h-10 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-          <p className="text-sm">Loading team insights...</p>
-        </div>
-      </div>
-    );
-  }
+  const dailyData = useMemo(() => {
+    if (!stats?.daily) return [];
+    return stats.daily.map((d) => ({
+      date: d.date,
+      label: formatWeekdayShort(d.date),
+      critical: d.critical || 0,
+      high: d.high || 0,
+      other: Math.max(0, (d.issues || 0) - (d.critical || 0) - (d.high || 0)),
+      prs: d.prs || 0,
+    }));
+  }, [stats]);
 
-  if (!stats) {
-    return (
-      <div className="min-h-screen flex items-center justify-center pt-20 px-6">
-        <p className="text-red-400 text-base">{error || 'Unable to load stats from the backend.'}</p>
-      </div>
-    );
-  }
+  const categoryData = useMemo(() => {
+    if (!stats?.byCategory) return [];
+    return Object.entries(stats.byCategory)
+      .map(([name, count]) => ({
+        name: name.replace('-', ' '),
+        count,
+      }))
+      .sort((a, b) => b.count - a.count);
+  }, [stats]);
 
-  const maxDailyIssues = Math.max(...stats.daily.map((d) => d.issues), 1);
+  const sortedLeaderboard = useMemo(() => {
+    if (!stats?.leaderboard) return [];
+    const copy = [...stats.leaderboard];
+    copy.sort((a, b) => {
+      const av = a[sortCol] ?? 0;
+      const bv = b[sortCol] ?? 0;
+      if (typeof av === 'string') return sortDir === 'asc' ? av.localeCompare(bv) : bv.localeCompare(av);
+      return sortDir === 'asc' ? av - bv : bv - av;
+    });
+    return copy;
+  }, [stats, sortCol, sortDir]);
+
+  const toggleSort = (col) => {
+    if (sortCol === col) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    else {
+      setSortCol(col);
+      setSortDir('desc');
+    }
+  };
+
+  const sevTotal = stats
+    ? Math.max(
+        1,
+        (stats.bySeverity?.critical || 0) +
+          (stats.bySeverity?.high || 0) +
+          (stats.bySeverity?.medium || 0) +
+          (stats.bySeverity?.low || 0) +
+          (stats.bySeverity?.suggestion || 0)
+      )
+    : 1;
 
   return (
-    <div className="relative pt-28 pb-20 px-4 md:px-6 max-w-7xl mx-auto w-full min-h-screen text-text space-y-8">
-      <motion.div {...fadeUp} transition={{ duration: 0.45 }} className="text-center mb-8">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/15 border border-primary/30 text-indigo-300 mb-5">
-          <Activity className="w-4 h-4" />
-          <span className="text-sm font-medium">Engineering Intelligence</span>
-        </div>
-        <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-3 text-white">
-          Team Health Dashboard
-        </h1>
-        <p className="text-text-muted text-base md:text-lg max-w-2xl mx-auto">
-          Live metrics across manual and webhook pull request reviews you have access to.
-        </p>
-      </motion.div>
-
-      {error && (
-        <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-red-300 text-sm">
-          {error}
-        </div>
-      )}
-
-      {/* Hero KPI Row */}
-      <motion.div {...fadeUp} transition={{ duration: 0.45, delay: 0.05 }} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-2xl p-6 border border-white/10 bg-white/5">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-              <Clock className="w-5 h-5" />
-            </div>
-            <span className="text-sm text-text-muted font-medium">Hours Saved Today</span>
+    <AppShell breadcrumbs={[{ label: 'Team Health' }]}>
+      <div className="flex-1 p-4 lg:p-6 space-y-5 max-w-[1600px] w-full mx-auto">
+        {/* Compact Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-hairline">
+          <div>
+            <h1 className="text-[22px] font-semibold tracking-tight text-ink">Team Health</h1>
+            <p className="text-[12px] text-ink-muted mt-0.5">
+              Aggregated telemetry across your accessible manual and webhook reviews.
+            </p>
           </div>
-          <div className="text-4xl font-bold text-emerald-400">
-            <AnimatedCounter value={stats.today.hoursSaved} decimals={1} suffix="h" />
-          </div>
-          <p className="text-xs text-text-muted mt-2">{stats.hoursSaved}h total all-time</p>
-        </div>
-
-        <div className="rounded-2xl p-6 border border-white/10 bg-white/5">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2 rounded-xl bg-primary/10 border border-primary/20 text-primary">
-              <BarChart3 className="w-5 h-5" />
-            </div>
-            <span className="text-sm text-text-muted font-medium">PRs Reviewed</span>
-          </div>
-          <div className="text-4xl font-bold text-white">
-            <AnimatedCounter value={stats.totalPRs} />
-          </div>
-          <p className="text-xs text-text-muted mt-2">
-            {stats.today.prs} today · Avg score {stats.avgHealthScore}/100
-          </p>
-        </div>
-
-        <div className="rounded-2xl p-6 border border-white/10 bg-white/5">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-            <span className="text-sm text-text-muted font-medium">Issues Caught</span>
-          </div>
-          <div className="text-4xl font-bold text-amber-400">
-            <AnimatedCounter value={stats.totalIssues} />
-          </div>
-          <div className="flex items-center gap-1.5 text-xs mt-2 text-text-muted">
-            <span className="text-red-400">{stats.bySeverity.critical} crit</span>·
-            <span className="text-orange-400">{stats.bySeverity.high} high</span>·
-            <span className="text-yellow-400">{stats.bySeverity.medium} med</span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl p-6 border border-white/10 bg-white/5">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="p-2 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400">
-              <Shield className="w-5 h-5" />
-            </div>
-            <span className="text-sm text-text-muted font-medium">Top Vulnerability</span>
-          </div>
-          <div className="text-lg font-bold text-red-400 leading-tight">
-            {stats.topVulnerability?.title || 'None detected'}
-          </div>
-          {stats.topVulnerability && (
-            <p className="text-xs text-text-muted mt-2">Seen {stats.topVulnerability.count} time(s)</p>
-          )}
-        </div>
-      </motion.div>
-
-      {/* Compute & Model Row */}
-      <motion.div {...fadeUp} transition={{ duration: 0.45, delay: 0.1 }} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-2xl p-5 border border-white/10 bg-white/5">
-          <div className="text-xs text-text-muted font-medium mb-2">Total AI Tokens</div>
-          <div className="text-3xl font-bold text-indigo-400">
-            <AnimatedCounter value={stats.tokenUsage.totalGrand} />
-          </div>
-          <p className="text-xs text-text-muted mt-1">{stats.today.tokens.toLocaleString()} today</p>
-        </div>
-
-        <div className="rounded-2xl p-5 border border-white/10 bg-white/5">
-          <div className="text-xs text-text-muted font-medium mb-2">Estimated AI Cost</div>
-          <div className="text-3xl font-bold text-emerald-400">{stats.tokenUsage.totalCost}</div>
-          <p className="text-xs text-text-muted mt-1">{stats.today.cost} today</p>
-        </div>
-
-        <div className="rounded-2xl p-5 border border-white/10 bg-white/5">
-          <div className="text-xs text-text-muted font-medium mb-2">Token Split</div>
-          <div className="flex justify-between text-sm mt-2">
-            <span className="text-text-muted">Input</span>
-            <span className="font-mono text-white">{stats.tokenUsage.totalInput.toLocaleString()}</span>
-          </div>
-          <div className="flex justify-between text-sm mt-1">
-            <span className="text-text-muted">Output</span>
-            <span className="font-mono text-white">{stats.tokenUsage.totalOutput.toLocaleString()}</span>
-          </div>
-        </div>
-
-        <div className="rounded-2xl p-5 border border-white/10 bg-white/5">
-          <div className="text-xs text-text-muted font-medium mb-2">Active Stack</div>
-          <div className="text-base font-semibold text-indigo-300 truncate">{stats.activeModel}</div>
-          <p className="text-xs text-text-muted mt-1">
-            LLM: {stats.activeProvider} · Embeddings: {stats.embeddingProvider}
-          </p>
-        </div>
-      </motion.div>
-
-      {/* Trend & Category Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <motion.div
-          {...fadeUp}
-          transition={{ duration: 0.45, delay: 0.15 }}
-          className="rounded-2xl p-6 lg:col-span-2 border border-white/10 bg-white/5"
-        >
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="w-5 h-5 text-primary" />
-              <h2 className="text-lg font-semibold text-white">7-Day Issue Trend</h2>
-            </div>
-            <div className="flex items-center gap-3 text-xs text-text-muted">
-              <span className="flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-primary/80 inline-block" /> Issues
+          <div className="flex items-center gap-2">
+            {stats?.activeModel && (
+              <Badge>
+                <span className="font-mono">{stats.activeProvider} · {stats.activeModel}</span>
+              </Badge>
+            )}
+            {lastUpdated && (
+              <span className="text-[11px] font-mono text-ink-muted hidden sm:inline">
+                Updated {lastUpdated}
               </span>
-              <span className="flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-red-500/80 inline-block" /> Critical
-              </span>
-            </div>
+            )}
+            <Button variant="secondary" size="sm" onClick={() => fetchStats()}>
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh
+            </Button>
           </div>
-          <div className="flex items-end gap-2 h-48">
-            {stats.daily.map((day, i) => {
-              const barPct = day.issues > 0 ? Math.max((day.issues / maxDailyIssues) * 100, 6) : 0;
-              return (
-                <div key={day.date} className="flex-1 flex flex-col items-center gap-1.5 group">
-                  <div className="w-full flex flex-col items-center justify-end h-40 relative">
-                    {barPct > 0 ? (
-                      <motion.div
-                        initial={{ height: 0 }}
-                        animate={{ height: `${barPct}%` }}
-                        transition={{ duration: 0.7, delay: i * 0.06 }}
-                        className="w-full rounded-t-lg relative bg-gradient-to-t from-primary/70 to-primary/35"
-                        title={`${day.date}: ${day.issues} issues (${day.critical} critical)`}
-                      >
-                        {day.critical > 0 && (
-                          <div
-                            className="absolute bottom-0 w-full rounded-t-lg bg-red-500/65"
-                            style={{ height: `${(day.critical / day.issues) * 100}%` }}
-                          />
-                        )}
-                      </motion.div>
-                    ) : (
-                      <div className="w-full h-1 rounded-full bg-white/10" title={`${day.date}: 0 issues`} />
-                    )}
-                    <div className="absolute -top-9 left-1/2 -translate-x-1/2 rounded-lg px-2 py-1 text-[11px] whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10 border border-white/10 bg-surface shadow-xl">
-                      {day.issues} issues{day.critical > 0 ? ` (${day.critical} crit)` : ''}
-                    </div>
-                  </div>
-                  <span className="text-xs text-text-muted">{formatWeekdayShort(day.date)}</span>
-                </div>
-              );
-            })}
-          </div>
-        </motion.div>
-
-        <motion.div
-          {...fadeUp}
-          transition={{ duration: 0.45, delay: 0.2 }}
-          className="rounded-2xl p-6 border border-white/10 bg-white/5"
-        >
-          <div className="flex items-center gap-2 mb-6">
-            <BarChart3 className="w-5 h-5 text-indigo-400" />
-            <h2 className="text-lg font-semibold text-white">By Category</h2>
-          </div>
-          {stats.totalIssues === 0 ? (
-            <p className="text-sm text-text-muted text-center py-12">No issues recorded yet.</p>
-          ) : (
-            <div className="space-y-3">
-              {Object.entries(stats.byCategory)
-                .sort(([, a], [, b]) => b - a)
-                .map(([cat, count]) => {
-                  const pct = Math.round((count / stats.totalIssues) * 100);
-                  return (
-                    <div key={cat} className="space-y-1.5">
-                      <div className="flex items-center justify-between text-sm">
-                        <span className={`inline-flex items-center gap-2 px-2 py-0.5 rounded-md ${categoryColors[cat] || 'text-gray-300 bg-gray-500/10'}`}>
-                          {categoryIcons[cat]}
-                          <span className="capitalize">{cat.replace('-', ' ')}</span>
-                        </span>
-                        <span className="text-text-muted font-mono text-xs">
-                          {count} ({pct}%)
-                        </span>
-                      </div>
-                      <div className="h-1.5 rounded-full overflow-hidden bg-white/5">
-                        <motion.div
-                          initial={{ width: 0 }}
-                          animate={{ width: `${pct}%` }}
-                          transition={{ duration: 0.8 }}
-                          className={`h-full rounded-full ${categoryBarColor[cat] || 'bg-gray-400/70'}`}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-            </div>
-          )}
-        </motion.div>
-      </div>
-
-      {/* Repo Leaderboard */}
-      <motion.div
-        {...fadeUp}
-        transition={{ duration: 0.45, delay: 0.25 }}
-        className="rounded-2xl p-6 border border-white/10 bg-white/5"
-      >
-        <div className="flex items-center gap-2 mb-5">
-          <Trophy className="w-5 h-5 text-amber-400" />
-          <h2 className="text-lg font-semibold text-white">Repository Leaderboard</h2>
-          <span className="ml-auto text-xs text-text-muted">Sorted by avg issues per PR</span>
         </div>
 
-        {stats.leaderboard.length === 0 ? (
-          <p className="text-sm text-text-muted text-center py-8">No reviewed repositories yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-text-muted text-xs uppercase tracking-wider border-b border-white/10">
-                  <th className="text-left py-3 px-4 font-medium">#</th>
-                  <th className="text-left py-3 px-4 font-medium">Repository</th>
-                  <th className="text-center py-3 px-4 font-medium">PRs</th>
-                  <th className="text-center py-3 px-4 font-medium">Issues / PR</th>
-                  <th className="text-center py-3 px-4 font-medium">Critical</th>
-                  <th className="text-center py-3 px-4 font-medium">High</th>
-                  <th className="text-right py-3 px-4 font-medium">Avg Health</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stats.leaderboard.map((repo, i) => {
-                  const badge = getHealthBadge(repo.avgHealthScore);
-                  return (
-                    <tr key={repo.repo} className="hover:bg-white/[0.03] border-b border-white/5 transition-colors">
-                      <td className="py-3.5 px-4 font-mono text-text-muted">{i + 1}</td>
-                      <td className="py-3.5 px-4 font-medium text-white">{repo.repo}</td>
-                      <td className="py-3.5 px-4 text-center text-text-muted">{repo.prs}</td>
-                      <td className="py-3.5 px-4 text-center font-semibold text-white">{repo.issuesPerPr}</td>
-                      <td className="py-3.5 px-4 text-center text-red-400 font-medium">{repo.critical}</td>
-                      <td className="py-3.5 px-4 text-center text-orange-400 font-medium">{repo.high}</td>
-                      <td className="py-3.5 px-4 text-right">
-                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${badge.className}`}>
-                          {repo.avgHealthScore}/100
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+        {error && (
+          <div
+            className="px-3.5 py-2 rounded-control border text-[12px]"
+            style={{
+              backgroundColor: 'var(--mm-critical-soft)',
+              borderColor: 'var(--mm-critical-border)',
+              color: 'var(--mm-critical)',
+            }}
+          >
+            {error}
           </div>
         )}
-      </motion.div>
-    </div>
+
+        {isVerifying || loading ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {[1, 2, 3, 4].map((i) => <Skeleton key={i} className="h-24" />)}
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <Skeleton className="h-72 lg:col-span-2" />
+              <Skeleton className="h-72" />
+            </div>
+          </div>
+        ) : !stats ? (
+          <EmptyState
+            title="Telemetry unavailable"
+            description="Ensure the backend API is reachable and try refreshing."
+          />
+        ) : (
+          <>
+            {/* Exactly 4 Compact KPI Groups */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-hairline rounded-panel bg-panel divide-y sm:divide-y-0 sm:divide-x divide-hairline overflow-hidden">
+              <div className="p-4">
+                <div className="text-[11px] text-ink-muted uppercase tracking-wider">Total PRs reviewed</div>
+                <div className="text-[26px] font-semibold font-mono tabular-nums text-ink mt-1">
+                  {stats.totalPRs}
+                </div>
+                <div className="text-[11px] font-mono text-ink-muted mt-1">
+                  {stats.today?.prs || 0} today
+                </div>
+              </div>
+
+              <div className="p-4">
+                <div className="text-[11px] text-ink-muted uppercase tracking-wider">Average health</div>
+                <div
+                  className="text-[26px] font-semibold font-mono tabular-nums mt-1"
+                  style={{ color: getHealthMeta(stats.avgHealthScore).colorVar }}
+                >
+                  {stats.avgHealthScore}/100
+                </div>
+                <div className="text-[11px] text-ink-muted mt-1">
+                  {getHealthMeta(stats.avgHealthScore).label} baseline
+                </div>
+              </div>
+
+              <div className="p-4">
+                <div className="text-[11px] text-ink-muted uppercase tracking-wider">Issues caught</div>
+                <div className="text-[26px] font-semibold font-mono tabular-nums text-ink mt-1">
+                  {stats.totalIssues}
+                </div>
+                {/* Stacked Severity Micro-Bar */}
+                <div className="flex h-1.5 rounded-full overflow-hidden bg-elevated mt-2">
+                  {[
+                    { k: 'critical', c: 'var(--mm-critical)' },
+                    { k: 'high', c: 'var(--mm-high)' },
+                    { k: 'medium', c: 'var(--mm-medium)' },
+                    { k: 'low', c: 'var(--mm-low)' },
+                    { k: 'suggestion', c: 'var(--mm-suggestion)' },
+                  ].map((s) => (
+                    <div
+                      key={s.k}
+                      style={{
+                        width: `${((stats.bySeverity?.[s.k] || 0) / sevTotal) * 100}%`,
+                        backgroundColor: s.c,
+                      }}
+                    />
+                  ))}
+                </div>
+                <div className="flex flex-wrap gap-2 text-[10px] font-mono tabular-nums text-ink-muted mt-1.5">
+                  <span style={{ color: 'var(--mm-critical)' }}>{stats.bySeverity?.critical || 0}C</span>
+                  <span style={{ color: 'var(--mm-high)' }}>{stats.bySeverity?.high || 0}H</span>
+                  <span style={{ color: 'var(--mm-medium)' }}>{stats.bySeverity?.medium || 0}M</span>
+                  <span style={{ color: 'var(--mm-low)' }}>{stats.bySeverity?.low || 0}L</span>
+                  <span>{stats.bySeverity?.suggestion || 0}S</span>
+                </div>
+              </div>
+
+              <div className="p-4">
+                <div className="text-[11px] text-ink-muted uppercase tracking-wider">Est. hours saved / AI cost</div>
+                <div className="text-[26px] font-semibold font-mono tabular-nums text-ink mt-1">
+                  {stats.hoursSaved}h
+                </div>
+                <div className="text-[11px] font-mono text-ink-muted mt-1">
+                  {stats.tokenUsage?.totalCost || '$0.0000'} est. · 0.5h/PR model
+                </div>
+              </div>
+            </div>
+
+            {/* Charts Row */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              {/* 7-Day Activity Composed Chart */}
+              <div className="lg:col-span-2 border border-hairline rounded-panel bg-panel p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                  <h2 className="text-[13px] font-semibold text-ink">Seven-day review activity</h2>
+                  <div className="flex items-center gap-3 text-[11px] text-ink-muted font-mono">
+                    <span className="flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: 'var(--mm-critical)' }} />
+                      Critical
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: 'var(--mm-high)' }} />
+                      High
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: 'var(--mm-low)' }} />
+                      Other
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <span className="w-3 h-0.5" style={{ backgroundColor: 'var(--mm-accent)' }} />
+                      PRs
+                    </span>
+                  </div>
+                </div>
+                <div className="h-[240px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={dailyData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+                      <CartesianGrid stroke="var(--mm-border)" strokeDasharray="3 3" vertical={false} />
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fill: 'var(--mm-text-muted)', fontSize: 11, fontFamily: 'JetBrains Mono Variable, monospace' }}
+                        axisLine={{ stroke: 'var(--mm-border)' }}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        tick={{ fill: 'var(--mm-text-muted)', fontSize: 11, fontFamily: 'JetBrains Mono Variable, monospace' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <Tooltip content={<ChartTooltip />} />
+                      <Bar dataKey="critical" name="Critical" stackId="a" fill="var(--mm-critical)" radius={[0, 0, 0, 0]} maxBarSize={28} />
+                      <Bar dataKey="high" name="High" stackId="a" fill="var(--mm-high)" maxBarSize={28} />
+                      <Bar dataKey="other" name="Other" stackId="a" fill="var(--mm-low)" radius={[3, 3, 0, 0]} maxBarSize={28} />
+                      <Line
+                        type="monotone"
+                        dataKey="prs"
+                        name="PRs"
+                        stroke="var(--mm-accent)"
+                        strokeWidth={2}
+                        dot={{ r: 3, fill: 'var(--mm-accent)' }}
+                        isAnimationActive={false}
+                      />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* Category Distribution Horizontal Chart */}
+              <div className="border border-hairline rounded-panel bg-panel p-4 flex flex-col">
+                <h2 className="text-[13px] font-semibold text-ink mb-4">Category distribution</h2>
+                {categoryData.length === 0 ? (
+                  <EmptyState title="No issues categorized yet" className="py-10" />
+                ) : (
+                  <div className="h-[240px] w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={categoryData}
+                        layout="vertical"
+                        margin={{ top: 4, right: 16, left: 10, bottom: 0 }}
+                      >
+                        <CartesianGrid stroke="var(--mm-border)" strokeDasharray="3 3" horizontal={false} />
+                        <XAxis
+                          type="number"
+                          allowDecimals={false}
+                          tick={{ fill: 'var(--mm-text-muted)', fontSize: 11, fontFamily: 'JetBrains Mono Variable, monospace' }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          type="category"
+                          dataKey="name"
+                          width={86}
+                          tick={{ fill: 'var(--mm-text-secondary)', fontSize: 11 }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <Tooltip content={<ChartTooltip />} />
+                        <Bar dataKey="count" name="Findings" radius={[0, 3, 3, 0]} maxBarSize={18} isAnimationActive={false}>
+                          {categoryData.map((entry) => (
+                            <Cell
+                              key={entry.name}
+                              fill={
+                                entry.name === 'security'
+                                  ? 'var(--mm-critical)'
+                                  : entry.name === 'bug'
+                                    ? 'var(--mm-high)'
+                                    : entry.name === 'performance'
+                                      ? 'var(--mm-medium)'
+                                      : 'var(--mm-low)'
+                              }
+                            />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Repository Leaderboard */}
+            <div className="border border-hairline rounded-panel bg-panel overflow-hidden">
+              <div className="px-4 py-3 border-b border-hairline flex items-center justify-between">
+                <h2 className="text-[13px] font-semibold text-ink">Repository leaderboard</h2>
+                <span className="text-[11px] text-ink-muted">Click a row to filter History</span>
+              </div>
+              {sortedLeaderboard.length === 0 ? (
+                <EmptyState title="No repositories reviewed yet" className="py-8" />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[12px] border-collapse">
+                    <thead>
+                      <tr className="bg-elevated border-b border-hairline text-[11px] text-ink-muted uppercase tracking-wider">
+                        {[
+                          { key: 'repo', label: 'Repository', align: 'left' },
+                          { key: 'prs', label: 'PRs', align: 'right' },
+                          { key: 'issues', label: 'Issues', align: 'right' },
+                          { key: 'issuesPerPr', label: 'Issues / PR', align: 'right' },
+                          { key: 'critical', label: 'Critical', align: 'right' },
+                          { key: 'high', label: 'High', align: 'right' },
+                          { key: 'avgHealthScore', label: 'Avg health', align: 'right' },
+                        ].map((col) => (
+                          <th
+                            key={col.key}
+                            className={`px-4 py-2.5 font-medium ${col.align === 'right' ? 'text-right' : 'text-left'}`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleSort(col.key)}
+                              className="inline-flex items-center gap-1 hover:text-ink transition-colors cursor-pointer"
+                            >
+                              {col.label}
+                              <ArrowUpDown className="w-3 h-3 opacity-60" />
+                            </button>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-hairline">
+                      {sortedLeaderboard.map((row) => {
+                        const hm = getHealthMeta(row.avgHealthScore);
+                        return (
+                          <tr
+                            key={row.repo}
+                            onClick={() => navigate(`/history?repo=${encodeURIComponent(row.repo)}`)}
+                            className="hover:bg-hover/60 transition-colors cursor-pointer"
+                          >
+                            <td className="px-4 py-2.5 font-mono text-ink font-medium">{row.repo}</td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink-secondary">{row.prs}</td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink-secondary">{row.issues}</td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums text-ink">{row.issuesPerPr}</td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums" style={{ color: row.critical > 0 ? 'var(--mm-critical)' : 'var(--mm-text-muted)' }}>
+                              {row.critical}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums" style={{ color: row.high > 0 ? 'var(--mm-high)' : 'var(--mm-text-muted)' }}>
+                              {row.high}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-mono tabular-nums font-medium" style={{ color: hm.colorVar }}>
+                              {row.avgHealthScore}/100
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Bottom Two Panels: Top Vulnerability + Compute Cost */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="border border-hairline rounded-panel bg-panel p-4 space-y-2">
+                <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+                  <ShieldAlert className="w-4 h-4 text-critical" />
+                  Top recurring security finding
+                </div>
+                {stats.topVulnerability ? (
+                  <div className="pt-1 space-y-1">
+                    <div className="text-[14px] font-medium text-ink">
+                      {stats.topVulnerability.title}
+                    </div>
+                    <div className="text-[12px] font-mono text-ink-muted tabular-nums">
+                      Observed {stats.topVulnerability.count} time{stats.topVulnerability.count !== 1 ? 's' : ''} across recorded reviews.
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-[12px] text-ink-muted pt-1">
+                    No recurring security vulnerabilities detected in current review records.
+                  </p>
+                )}
+              </div>
+
+              <div className="border border-hairline rounded-panel bg-panel p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[13px] font-semibold text-ink">Compute & token cost</span>
+                  <Badge tone="medium">Estimated totals</Badge>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono tabular-nums text-[12px]">
+                  <div>
+                    <div className="text-[10px] text-ink-muted font-sans">Input tokens</div>
+                    <div className="text-ink mt-0.5">{(stats.tokenUsage?.totalInput || 0).toLocaleString()}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-ink-muted font-sans">Output tokens</div>
+                    <div className="text-ink mt-0.5">{(stats.tokenUsage?.totalOutput || 0).toLocaleString()}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-ink-muted font-sans">Total cost</div>
+                    <div className="text-ink mt-0.5">{stats.tokenUsage?.totalCost || '$0.0000'}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-ink-muted font-sans">Today</div>
+                    <div className="text-ink mt-0.5">{stats.today?.cost || '$0.0000'}</div>
+                  </div>
+                </div>
+                <div className="text-[11px] font-mono text-ink-muted pt-2 border-t border-hairline">
+                  LLM: {stats.activeProvider} / {stats.activeModel} · Embeddings: {stats.embeddingProvider}
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </AppShell>
   );
 }
