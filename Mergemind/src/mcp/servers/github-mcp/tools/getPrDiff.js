@@ -1,22 +1,20 @@
-import { getPRDiff } from '../../../../services/githubService.js';
-import { getPrDiffSchema } from '../../../shared/toolSchema.js';
+import { getPRDiff } from "../../../../services/githubService.js";
+import { getPrDiffSchema } from "../../../shared/toolSchema.js";
 
 export const getPrDiffTool = {
   name: "getPrDiff",
-  description: "Fetches the diff of a GitHub pull request.",
+  description: "Fetches the unified diff of a GitHub pull request.",
   schema: getPrDiffSchema,
   handler: async (args) => {
     try {
-      const diff = await getPRDiff(args.repo, args.prNumber);
-      return {
-        content: [{ type: "text", text: String(diff) }]
-      };
+      const diff = await getPRDiff(args.repo, args.prNumber, args.token);
+      return { content: [{ type: "text", text: diff }] };
     } catch (error) {
-      console.error("[GitHub MCP] getPrDiff error:", error.message);
+      console.error("[github-mcp] getPrDiff error:", error.message);
       return {
         isError: true,
-        content: [{ type: "text", text: `Error fetching PR diff: ${error.message}` }]
+        content: [{ type: "text", text: `Error fetching PR diff: ${error.message}` }],
       };
     }
-  }
+  },
 };

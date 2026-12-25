@@ -1,27 +1,20 @@
-import { indexPrChunk } from '../../../../rag/indexer.js';
-import { storeChunkSchema } from '../../../shared/toolSchema.js';
+import { indexPrChunk } from "../../../../rag/indexer.js";
+import { storeChunkSchema } from "../../../shared/toolSchema.js";
 
 export const storeChunkTool = {
   name: "storeChunk",
-  description: "Stores a reviewed PR chunk into Qdrant.",
+  description: "Indexes a reviewed PR chunk and its findings summary into Qdrant.",
   schema: storeChunkSchema,
   handler: async (args) => {
     try {
-      await indexPrChunk({
-        repo: args.repo,
-        prNumber: args.prNumber,
-        chunkIndex: args.chunkIndex,
-        text: args.text
-      });
-      return {
-        content: [{ type: "text", text: "Successfully indexed chunk" }]
-      };
+      const result = await indexPrChunk(args);
+      return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (error) {
-      console.error("[Qdrant MCP] storeChunk error:", error.message);
+      console.error("[qdrant-mcp] storeChunk error:", error.message);
       return {
         isError: true,
-        content: [{ type: "text", text: `Error indexing chunk: ${error.message}` }]
+        content: [{ type: "text", text: `Error indexing chunk: ${error.message}` }],
       };
     }
-  }
+  },
 };

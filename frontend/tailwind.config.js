@@ -10,18 +10,19 @@ export default {
         background: '#0B0B0E',
         surface: '#121216',
         primary: '#4F46E5',
-        'primary-hover': '#4338CA',
+        'primary-hover': '#6366F1',
         text: '#F3F4F6',
+        foreground: '#F3F4F6',
         'text-muted': '#9CA3AF',
         border: '#27272A',
         success: '#10B981',
         danger: '#EF4444',
-        warning: '#F59E0B'
+        warning: '#F59E0B',
       },
       fontFamily: {
-        sans: ['Inter', 'system-ui', 'sans-serif'],
-      }
+        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+      },
     },
   },
   plugins: [],
-}
+};

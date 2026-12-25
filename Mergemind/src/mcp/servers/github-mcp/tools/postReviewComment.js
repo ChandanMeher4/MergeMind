@@ -1,22 +1,20 @@
-import { postPRComment } from '../../../../services/githubService.js';
-import { postReviewCommentSchema } from '../../../shared/toolSchema.js';
+import { postPRComment } from "../../../../services/githubService.js";
+import { postReviewCommentSchema } from "../../../shared/toolSchema.js";
 
 export const postReviewCommentTool = {
   name: "postReviewComment",
-  description: "Posts a review comment to a GitHub pull request.",
+  description: "Posts a markdown review summary comment to a GitHub pull request.",
   schema: postReviewCommentSchema,
   handler: async (args) => {
     try {
-      await postPRComment(args.repo, args.prNumber, args.body);
-      return {
-        content: [{ type: "text", text: "Successfully posted comment" }]
-      };
+      const result = await postPRComment(args.repo, args.prNumber, args.body, args.token);
+      return { content: [{ type: "text", text: JSON.stringify(result) }] };
     } catch (error) {
-      console.error("[GitHub MCP] postReviewComment error:", error.message);
+      console.error("[github-mcp] postReviewComment error:", error.message);
       return {
         isError: true,
-        content: [{ type: "text", text: `Error posting comment: ${error.message}` }]
+        content: [{ type: "text", text: `Error posting comment: ${error.message}` }],
       };
     }
-  }
+  },
 };

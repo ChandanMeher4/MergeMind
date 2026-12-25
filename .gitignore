@@ -1,0 +1,32 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Dependencies & build output
+node_modules/
+dist/
+build/
+coverage/
+
+# Runtime persistence & logs
+data/
+logs/
+*.log
+crash.txt
+server_logs.txt
+build.txt
+build_debug.txt
+build_log.txt
+lint.txt
+lint-results.txt
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+tmp/
+temp/
+.cache/

@@ -3,7 +3,8 @@ export const toolServerMap = {
   getPrMetadata: "github-mcp",
   listChangedFiles: "github-mcp",
   postReviewComment: "github-mcp",
-  
+  postInlineReview: "github-mcp",
+
   retrieveSimilar: "qdrant-mcp",
   storeChunk: "qdrant-mcp",
   searchByRepo: "qdrant-mcp",

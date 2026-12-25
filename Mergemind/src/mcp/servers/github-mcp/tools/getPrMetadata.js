@@ -1,8 +1,5 @@
-import axios from "axios";
-import dotenv from "dotenv";
-import { getPrMetadataSchema } from '../../../shared/toolSchema.js';
-
-dotenv.config();
+import { getPRMetadata } from "../../../../services/githubService.js";
+import { getPrMetadataSchema } from "../../../shared/toolSchema.js";
 
 export const getPrMetadataTool = {
   name: "getPrMetadata",
@@ -10,31 +7,14 @@ export const getPrMetadataTool = {
   schema: getPrMetadataSchema,
   handler: async (args) => {
     try {
-      const url = `https://api.github.com/repos/${args.repo}/pulls/${args.prNumber}`;
-      const response = await axios.get(url, {
-        headers: {
-          Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
-          Accept: "application/vnd.github.v3+json"
-        }
-      });
-      
-      const detailsStr = JSON.stringify({
-        title: response.data.title,
-        body: response.data.body,
-        state: response.data.state,
-        author: response.data.user?.login,
-        baseBranch: response.data.base?.ref,
-      });
-
-      return {
-        content: [{ type: "text", text: detailsStr }]
-      };
+      const meta = await getPRMetadata(args.repo, args.prNumber, args.token);
+      return { content: [{ type: "text", text: JSON.stringify(meta) }] };
     } catch (error) {
-      console.error("[GitHub MCP] getPrMetadata error:", error.message);
+      console.error("[github-mcp] getPrMetadata error:", error.message);
       return {
         isError: true,
-        content: [{ type: "text", text: `Error fetching PR metadata: ${error.message}` }]
+        content: [{ type: "text", text: `Error fetching PR metadata: ${error.message}` }],
       };
     }
-  }
+  },
 };

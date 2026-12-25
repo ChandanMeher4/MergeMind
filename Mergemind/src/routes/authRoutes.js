@@ -1,83 +1,113 @@
-import express from 'express';
-import axios from 'axios';
-import jwt from 'jsonwebtoken';
-import dotenv from 'dotenv';
+import express from "express";
+import axios from "axios";
+import { env } from "../config/env.js";
+import { requireAuth, signSessionJwt } from "../middleware/auth.js";
+import {
+  createOAuthState,
+  consumeOAuthState,
+  createSession,
+  deleteSession,
+} from "../services/sessionStore.js";
+import { createLogger } from "../utils/logger.js";
 
-dotenv.config();
-
+const log = createLogger("AuthRoutes");
 const router = express.Router();
 
-const GITHUB_CLIENT_ID = process.env.GITHUB_CLIENT_ID;
-const GITHUB_CLIENT_SECRET = process.env.GITHUB_CLIENT_SECRET;
-const JWT_SECRET = process.env.JWT_SECRET || 'mergemind-super-secret-key-123';
+router.get("/login", (_req, res) => {
+  if (!env.githubClientId || !env.githubClientSecret) {
+    return res.status(503).send("GitHub OAuth is not configured on the server.");
+  }
 
-// Step 1: Redirect user to GitHub OAuth login
-router.get('/login', (req, res) => {
-  const backendUrl = (process.env.BACKEND_URL || 'http://localhost:3000').replace(/\/$/, '');
-  const redirectUri = `${backendUrl}/auth/github/callback`;
-  const githubAuthUrl = `https://github.com/login/oauth/authorize?client_id=${GITHUB_CLIENT_ID}&redirect_uri=${redirectUri}&scope=repo`;
-  
-  res.redirect(githubAuthUrl);
+  const state = createOAuthState();
+  const redirectUri = `${env.backendUrl}/auth/github/callback`;
+  const params = new URLSearchParams({
+    client_id: env.githubClientId,
+    redirect_uri: redirectUri,
+    scope: "repo",
+    state,
+  });
+
+  return res.redirect(`https://github.com/login/oauth/authorize?${params.toString()}`);
 });
 
-// Step 2: GitHub redirects back here with a code
-router.get('/callback', async (req, res) => {
-  const { code } = req.query;
+router.get("/callback", async (req, res) => {
+  const { code, state, error: oauthError } = req.query;
 
-  if (!code) {
-    return res.status(400).send('No code provided by GitHub');
+  if (oauthError) {
+    return res.redirect(`${env.frontendUrl}/dashboard?authError=${encodeURIComponent(String(oauthError))}`);
+  }
+
+  if (!code || typeof code !== "string") {
+    return res.status(400).send("Missing OAuth authorization code.");
+  }
+
+  if (!consumeOAuthState(typeof state === "string" ? state : "")) {
+    log.warn("Rejected OAuth callback with invalid or expired state parameter");
+    return res.status(403).send("Invalid or expired OAuth state. Please try signing in again.");
   }
 
   try {
-    // Exchange the code for an access token
-    const tokenResponse = await axios.post(
-      'https://github.com/login/oauth/access_token',
+    const tokenRes = await axios.post(
+      "https://github.com/login/oauth/access_token",
       {
-        client_id: GITHUB_CLIENT_ID,
-        client_secret: GITHUB_CLIENT_SECRET,
+        client_id: env.githubClientId,
+        client_secret: env.githubClientSecret,
         code,
+        redirect_uri: `${env.backendUrl}/auth/github/callback`,
       },
       {
-        headers: {
-          Accept: 'application/json',
-        },
+        headers: { Accept: "application/json" },
+        timeout: 15_000,
       }
     );
 
-    const accessToken = tokenResponse.data.access_token;
-
+    const accessToken = tokenRes.data?.access_token;
     if (!accessToken) {
-      return res.status(400).send('Failed to obtain access token');
+      return res.status(400).send("Failed to obtain GitHub access token.");
     }
 
-    // Fetch user details from GitHub
-    const userResponse = await axios.get('https://api.github.com/user', {
+    const userRes = await axios.get("https://api.github.com/user", {
       headers: {
         Authorization: `Bearer ${accessToken}`,
+        Accept: "application/vnd.github.v3+json",
+        "User-Agent": "MergeMind-Reviewer/2.0",
       },
+      timeout: 15_000,
     });
 
-    const user = userResponse.data;
+    const user = userRes.data;
+    const { sid } = createSession({
+      userId: user.id,
+      username: user.login,
+      avatar_url: user.avatar_url,
+      githubToken: accessToken,
+    });
 
-    // Create a JWT session containing the user info and GitHub access token
-    const token = jwt.sign(
-      {
-        id: user.id,
-        username: user.login,
-        avatar_url: user.avatar_url,
-        githubToken: accessToken, // We store this to make API calls on their behalf
-      },
-      JWT_SECRET,
-      { expiresIn: '24h' }
-    );
+    const jwtToken = signSessionJwt({
+      userId: user.id,
+      username: user.login,
+      avatar_url: user.avatar_url,
+      sid,
+    });
 
-    // Redirect back to the frontend dashboard with the JWT token in the URL hash
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
-    res.redirect(`${frontendUrl}/dashboard#token=${token}`);
-  } catch (error) {
-    console.error('GitHub OAuth callback error:', error.message);
-    res.status(500).send('Authentication failed');
+    return res.redirect(`${env.frontendUrl}/dashboard#token=${encodeURIComponent(jwtToken)}`);
+  } catch (err) {
+    log.error("GitHub OAuth callback error", { error: err.message });
+    return res.status(500).send("Authentication failed. Please try again.");
   }
+});
+
+router.get("/me", requireAuth, (req, res) => {
+  return res.json({
+    id: req.user.id,
+    username: req.user.username,
+    avatar_url: req.user.avatar_url,
+  });
+});
+
+router.post("/logout", requireAuth, (req, res) => {
+  deleteSession(req.user.sid);
+  return res.json({ ok: true });
 });
 
 export default router;

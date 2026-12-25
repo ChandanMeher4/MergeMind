@@ -1,42 +1,44 @@
-import { getQdrantClient } from '../../../../rag/vectorDb/qdrantClient.js';
-import { searchByRepoSchema } from '../../../shared/toolSchema.js';
+import { getQdrantClient } from "../../../../rag/qdrantClient.js";
+import { ensureCollectionExists } from "../../../../rag/indexer.js";
+import { normalizeRepo } from "../../../../utils/validators.js";
+import { searchByRepoSchema } from "../../../shared/toolSchema.js";
 
 export const searchByRepoTool = {
   name: "searchByRepo",
-  description: "Finds indexed chunks filtered by repo name.",
+  description: "Lists indexed review records scoped to a repository.",
   schema: searchByRepoSchema,
   handler: async (args) => {
     try {
       const client = getQdrantClient();
       if (!client) {
-        throw new Error("Qdrant client not initialized");
+        return { content: [{ type: "text", text: "[]" }] };
       }
 
-      const limit = args.limit || 10;
-      
-      const result = await client.scroll("pr-history", {
+      const normalizedRepo = normalizeRepo(args.repo);
+      const { ready, collectionName } = await ensureCollectionExists(client, {
+        createIfMissing: false,
+      });
+      if (!ready) return { content: [{ type: "text", text: "[]" }] };
+
+      const result = await client.scroll(collectionName, {
         filter: {
-          must: [
-            {
-              key: "repo",
-              match: {
-                value: args.repo
-              }
-            }
-          ]
+          must: [{ key: "repo", match: { value: normalizedRepo } }],
         },
-        limit
+        limit: args.limit || 10,
+        with_payload: true,
       });
 
-      return {
-        content: [{ type: "text", text: JSON.stringify(result.points.map(p => p.payload)) }]
-      };
+      const payloads = (result.points || [])
+        .map((p) => p.payload)
+        .filter((p) => normalizeRepo(p?.repo || "") === normalizedRepo);
+
+      return { content: [{ type: "text", text: JSON.stringify(payloads) }] };
     } catch (error) {
-      console.error("[Qdrant MCP] searchByRepo error:", error.message);
+      console.error("[qdrant-mcp] searchByRepo error:", error.message);
       return {
         isError: true,
-        content: [{ type: "text", text: `Error searching by repo: ${error.message}` }]
+        content: [{ type: "text", text: `Error searching by repo: ${error.message}` }],
       };
     }
-  }
+  },
 };

@@ -1,16 +1,31 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { 
-  TrendingUp, Shield, Clock, Bug, Zap, Code2, TestTube, BookOpen,
-  AlertTriangle, ChevronUp, BarChart3, Trophy, Activity
+import {
+  TrendingUp,
+  Shield,
+  Clock,
+  Bug,
+  Zap,
+  Code2,
+  TestTube,
+  BookOpen,
+  AlertTriangle,
+  BarChart3,
+  Trophy,
+  Activity,
+  Layers,
 } from 'lucide-react';
-import axios from 'axios';
+import { useAuth } from '../context/AuthContext';
+import { api, extractErrorMessage } from '../services/api';
+import { formatWeekdayShort, getHealthBadge } from '../utils/formatters';
+import AnimatedCounter from '../components/AnimatedCounter';
 
 const categoryIcons = {
   bug: <Bug className="w-4 h-4" />,
   security: <Shield className="w-4 h-4" />,
   performance: <Zap className="w-4 h-4" />,
+  architecture: <Layers className="w-4 h-4" />,
   quality: <Code2 className="w-4 h-4" />,
   testing: <TestTube className="w-4 h-4" />,
   'best-practice': <BookOpen className="w-4 h-4" />,
@@ -20,79 +35,77 @@ const categoryColors = {
   bug: 'text-red-400 bg-red-500/10',
   security: 'text-amber-400 bg-amber-500/10',
   performance: 'text-yellow-400 bg-yellow-500/10',
+  architecture: 'text-purple-400 bg-purple-500/10',
   quality: 'text-indigo-400 bg-indigo-500/10',
   testing: 'text-cyan-400 bg-cyan-500/10',
   'best-practice': 'text-emerald-400 bg-emerald-500/10',
 };
 
-function AnimatedCounter({ value, suffix = '', duration = 2000 }) {
-  const [displayValue, setDisplayValue] = useState(0);
-
-  useEffect(() => {
-    let raf;
-    const start = performance.now();
-
-    function step(now) {
-      const elapsed = now - start;
-      const progress = Math.min(elapsed / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplayValue(Math.round(value * eased));
-      if (progress < 1) raf = requestAnimationFrame(step);
-    }
-
-    raf = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(raf);
-  }, [value, duration]);
-
-  return <>{displayValue}{suffix}</>;
-}
+const categoryBarColor = {
+  security: 'bg-amber-500/75',
+  bug: 'bg-red-500/75',
+  performance: 'bg-yellow-500/75',
+  architecture: 'bg-purple-500/75',
+  quality: 'bg-indigo-500/75',
+  testing: 'bg-cyan-500/75',
+  'best-practice': 'bg-emerald-500/75',
+};
 
 const fadeUp = {
-  initial: { opacity: 0, y: 20 },
+  initial: { opacity: 0, y: 18 },
   animate: { opacity: 1, y: 0 },
 };
 
 export default function TeamHealth() {
   const navigate = useNavigate();
-  const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const { isAuthenticated, isVerifying } = useAuth();
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
-  const token = localStorage.getItem('mergemind_token');
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!token) {
+    if (isVerifying) return;
+    if (!isAuthenticated) {
       navigate('/dashboard');
       return;
     }
 
+    const tzOffset = new Date().getTimezoneOffset();
+    let cancelled = false;
+
     const fetchStats = async () => {
       try {
-        const res = await axios.get(`${API_BASE}/api/stats`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        setStats(res.data);
+        const res = await api.get('/api/stats', { params: { tzOffset } });
+        if (!cancelled) {
+          setStats(res.data);
+          setError('');
+        }
       } catch (err) {
-        console.error('Failed to load stats:', err);
-        if (err.response?.status === 401) {
-          localStorage.removeItem('mergemind_token');
-          navigate('/dashboard');
+        if (!cancelled) {
+          setError(extractErrorMessage(err, 'Failed to load team insights.'));
         }
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchStats();
-    const interval = setInterval(fetchStats, 10000);
-    return () => clearInterval(interval);
-  }, [token, navigate, API_BASE]);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchStats();
+    }, 15000);
 
-  if (loading) {
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [isAuthenticated, isVerifying, navigate]);
+
+  if (isVerifying || loading) {
     return (
-      <div className="relative pt-32 pb-20 px-6 max-w-7xl mx-auto min-h-screen flex items-center justify-center">
-        <div className="flex flex-col items-center gap-4">
+      <div className="min-h-screen flex items-center justify-center pt-20">
+        <div className="flex flex-col items-center gap-3 text-text-muted">
           <div className="w-10 h-10 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-          <p className="text-text-muted">Loading team insights...</p>
+          <p className="text-sm">Loading team insights...</p>
         </div>
       </div>
     );
@@ -100,315 +113,277 @@ export default function TeamHealth() {
 
   if (!stats) {
     return (
-      <div className="relative pt-32 pb-20 px-6 max-w-7xl mx-auto min-h-screen flex items-center justify-center">
-        <p className="text-red-400 text-lg">Failed to load stats. Is the backend running on port 3000?</p>
+      <div className="min-h-screen flex items-center justify-center pt-20 px-6">
+        <p className="text-red-400 text-base">{error || 'Unable to load stats from the backend.'}</p>
       </div>
     );
   }
 
-  const maxDailyIssues = Math.max(...stats.daily.map(d => d.issues), 1);
+  const maxDailyIssues = Math.max(...stats.daily.map((d) => d.issues), 1);
 
   return (
-    <div className="relative pt-32 pb-20 px-6 max-w-7xl mx-auto min-h-screen" style={{ color: '#F3F4F6' }}>
-      <div className="space-y-8">
-        
-        {/* Header */}
-        <motion.div {...fadeUp} transition={{ duration: 0.5 }} className="text-center mb-12">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary mb-6">
-            <Activity className="w-4 h-4" />
-            <span className="text-sm font-medium">Engineering Intelligence</span>
+    <div className="relative pt-28 pb-20 px-4 md:px-6 max-w-7xl mx-auto w-full min-h-screen text-text space-y-8">
+      <motion.div {...fadeUp} transition={{ duration: 0.45 }} className="text-center mb-8">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/15 border border-primary/30 text-indigo-300 mb-5">
+          <Activity className="w-4 h-4" />
+          <span className="text-sm font-medium">Engineering Intelligence</span>
+        </div>
+        <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-3 text-white">
+          Team Health Dashboard
+        </h1>
+        <p className="text-text-muted text-base md:text-lg max-w-2xl mx-auto">
+          Live metrics across manual and webhook pull request reviews you have access to.
+        </p>
+      </motion.div>
+
+      {error && (
+        <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-red-300 text-sm">
+          {error}
+        </div>
+      )}
+
+      {/* Hero KPI Row */}
+      <motion.div {...fadeUp} transition={{ duration: 0.45, delay: 0.05 }} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="rounded-2xl p-6 border border-white/10 bg-white/5">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+              <Clock className="w-5 h-5" />
+            </div>
+            <span className="text-sm text-text-muted font-medium">Hours Saved Today</span>
           </div>
-          <h1 className="text-4xl md:text-5xl font-bold tracking-tight mb-4" style={{ color: '#fff' }}>
-            Team Health Dashboard
-          </h1>
-          <p className="text-text-muted text-lg max-w-2xl mx-auto">
-            Real-time insights into your team's code quality, security posture, and velocity.
+          <div className="text-4xl font-bold text-emerald-400">
+            <AnimatedCounter value={stats.today.hoursSaved} decimals={1} suffix="h" />
+          </div>
+          <p className="text-xs text-text-muted mt-2">{stats.hoursSaved}h total all-time</p>
+        </div>
+
+        <div className="rounded-2xl p-6 border border-white/10 bg-white/5">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="p-2 rounded-xl bg-primary/10 border border-primary/20 text-primary">
+              <BarChart3 className="w-5 h-5" />
+            </div>
+            <span className="text-sm text-text-muted font-medium">PRs Reviewed</span>
+          </div>
+          <div className="text-4xl font-bold text-white">
+            <AnimatedCounter value={stats.totalPRs} />
+          </div>
+          <p className="text-xs text-text-muted mt-2">
+            {stats.today.prs} today · Avg score {stats.avgHealthScore}/100
           </p>
-        </motion.div>
+        </div>
 
-        {/* ── Hero Stats Row ─────────────────────────────────────────────── */}
-        <motion.div {...fadeUp} transition={{ duration: 0.5, delay: 0.1 }} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          
-          {/* Hours Saved Today */}
-          <div className="rounded-2xl p-6 relative overflow-hidden group border border-white/10" style={{ background: 'rgba(255,255,255,0.05)' }}>
-            <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 rounded-full blur-[60px] group-hover:bg-emerald-500/20 transition-all" />
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-                <Clock className="w-5 h-5" />
-              </div>
-              <span className="text-sm text-text-muted font-medium">Hours Saved Today</span>
+        <div className="rounded-2xl p-6 border border-white/10 bg-white/5">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
+              <AlertTriangle className="w-5 h-5" />
             </div>
-            <div className="text-4xl font-bold text-emerald-400">
-              <AnimatedCounter value={stats.today.hoursSaved} suffix="h" />
-            </div>
-            <p className="text-xs text-text-muted mt-2">{stats.hoursSaved}h total all-time</p>
+            <span className="text-sm text-text-muted font-medium">Issues Caught</span>
           </div>
-
-          {/* PRs Reviewed */}
-          <div className="rounded-2xl p-6 relative overflow-hidden group border border-white/10" style={{ background: 'rgba(255,255,255,0.05)' }}>
-            <div className="absolute top-0 right-0 w-32 h-32 bg-primary/10 rounded-full blur-[60px] group-hover:bg-primary/20 transition-all" />
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2 rounded-xl bg-primary/10 border border-primary/20 text-primary">
-                <BarChart3 className="w-5 h-5" />
-              </div>
-              <span className="text-sm text-text-muted font-medium">PRs Reviewed</span>
-            </div>
-            <div className="text-4xl font-bold" style={{ color: '#fff' }}>
-              <AnimatedCounter value={stats.totalPRs} />
-            </div>
-            <p className="text-xs text-text-muted mt-2">{stats.today.prs} today</p>
+          <div className="text-4xl font-bold text-amber-400">
+            <AnimatedCounter value={stats.totalIssues} />
           </div>
+          <div className="flex items-center gap-1.5 text-xs mt-2 text-text-muted">
+            <span className="text-red-400">{stats.bySeverity.critical} crit</span>·
+            <span className="text-orange-400">{stats.bySeverity.high} high</span>·
+            <span className="text-yellow-400">{stats.bySeverity.medium} med</span>
+          </div>
+        </div>
 
-          {/* Issues Caught */}
-          <div className="rounded-2xl p-6 relative overflow-hidden group border border-white/10" style={{ background: 'rgba(255,255,255,0.05)' }}>
-            <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/10 rounded-full blur-[60px] group-hover:bg-amber-500/20 transition-all" />
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
-                <AlertTriangle className="w-5 h-5" />
-              </div>
-              <span className="text-sm text-text-muted font-medium">Issues Caught</span>
+        <div className="rounded-2xl p-6 border border-white/10 bg-white/5">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="p-2 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400">
+              <Shield className="w-5 h-5" />
             </div>
-            <div className="text-4xl font-bold text-amber-400">
-              <AnimatedCounter value={stats.totalIssues} />
+            <span className="text-sm text-text-muted font-medium">Top Vulnerability</span>
+          </div>
+          <div className="text-lg font-bold text-red-400 leading-tight">
+            {stats.topVulnerability?.title || 'None detected'}
+          </div>
+          {stats.topVulnerability && (
+            <p className="text-xs text-text-muted mt-2">Seen {stats.topVulnerability.count} time(s)</p>
+          )}
+        </div>
+      </motion.div>
+
+      {/* Compute & Model Row */}
+      <motion.div {...fadeUp} transition={{ duration: 0.45, delay: 0.1 }} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="rounded-2xl p-5 border border-white/10 bg-white/5">
+          <div className="text-xs text-text-muted font-medium mb-2">Total AI Tokens</div>
+          <div className="text-3xl font-bold text-indigo-400">
+            <AnimatedCounter value={stats.tokenUsage.totalGrand} />
+          </div>
+          <p className="text-xs text-text-muted mt-1">{stats.today.tokens.toLocaleString()} today</p>
+        </div>
+
+        <div className="rounded-2xl p-5 border border-white/10 bg-white/5">
+          <div className="text-xs text-text-muted font-medium mb-2">Estimated AI Cost</div>
+          <div className="text-3xl font-bold text-emerald-400">{stats.tokenUsage.totalCost}</div>
+          <p className="text-xs text-text-muted mt-1">{stats.today.cost} today</p>
+        </div>
+
+        <div className="rounded-2xl p-5 border border-white/10 bg-white/5">
+          <div className="text-xs text-text-muted font-medium mb-2">Token Split</div>
+          <div className="flex justify-between text-sm mt-2">
+            <span className="text-text-muted">Input</span>
+            <span className="font-mono text-white">{stats.tokenUsage.totalInput.toLocaleString()}</span>
+          </div>
+          <div className="flex justify-between text-sm mt-1">
+            <span className="text-text-muted">Output</span>
+            <span className="font-mono text-white">{stats.tokenUsage.totalOutput.toLocaleString()}</span>
+          </div>
+        </div>
+
+        <div className="rounded-2xl p-5 border border-white/10 bg-white/5">
+          <div className="text-xs text-text-muted font-medium mb-2">Active Stack</div>
+          <div className="text-base font-semibold text-indigo-300 truncate">{stats.activeModel}</div>
+          <p className="text-xs text-text-muted mt-1">
+            LLM: {stats.activeProvider} · Embeddings: {stats.embeddingProvider}
+          </p>
+        </div>
+      </motion.div>
+
+      {/* Trend & Category Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <motion.div
+          {...fadeUp}
+          transition={{ duration: 0.45, delay: 0.15 }}
+          className="rounded-2xl p-6 lg:col-span-2 border border-white/10 bg-white/5"
+        >
+          <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="w-5 h-5 text-primary" />
+              <h2 className="text-lg font-semibold text-white">7-Day Issue Trend</h2>
             </div>
-            <div className="flex items-center gap-1 text-xs mt-2">
-              <span className="text-red-400">🔴 {stats.bySeverity.critical}</span>
-              <span className="text-text-muted">·</span>
-              <span className="text-orange-400">🟠 {stats.bySeverity.high}</span>
-              <span className="text-text-muted">·</span>
-              <span className="text-yellow-400">🟡 {stats.bySeverity.medium}</span>
+            <div className="flex items-center gap-3 text-xs text-text-muted">
+              <span className="flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm bg-primary/80 inline-block" /> Issues
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm bg-red-500/80 inline-block" /> Critical
+              </span>
             </div>
           </div>
-
-          {/* Top Vulnerability */}
-          <div className="rounded-2xl p-6 relative overflow-hidden group border border-white/10" style={{ background: 'rgba(255,255,255,0.05)' }}>
-            <div className="absolute top-0 right-0 w-32 h-32 bg-red-500/10 rounded-full blur-[60px] group-hover:bg-red-500/20 transition-all" />
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400">
-                <Shield className="w-5 h-5" />
-              </div>
-              <span className="text-sm text-text-muted font-medium">Top Vulnerability</span>
-            </div>
-            <div className="text-lg font-bold text-red-400 leading-tight">
-              {stats.topVulnerability?.title || 'None detected'}
-            </div>
-            {stats.topVulnerability && (
-              <p className="text-xs text-text-muted mt-2">Found {stats.topVulnerability.count} times this week</p>
-            )}
-          </div>
-        </motion.div>
-
-        {/* ── Compute Insights ─────────────────────────────────────────────── */}
-        <motion.div {...fadeUp} transition={{ duration: 0.5, delay: 0.15 }} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          
-          {/* Total Tokens */}
-          <div className="rounded-2xl p-6 relative overflow-hidden group border border-white/10" style={{ background: 'rgba(255,255,255,0.05)' }}>
-            <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-[60px] group-hover:bg-indigo-500/20 transition-all" />
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
-                <Zap className="w-5 h-5" />
-              </div>
-              <span className="text-sm text-text-muted font-medium">Total AI Tokens</span>
-            </div>
-            <div className="text-4xl font-bold text-indigo-400">
-              <AnimatedCounter value={stats.tokenUsage.totalGrand} />
-            </div>
-            <p className="text-xs text-text-muted mt-2">{(stats.today.tokens || 0).toLocaleString()} consumed today</p>
-          </div>
-
-          {/* Infrastructure Cost */}
-          <div className="rounded-2xl p-6 relative overflow-hidden group border border-white/10" style={{ background: 'rgba(255,255,255,0.05)' }}>
-            <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 rounded-full blur-[60px] group-hover:bg-emerald-500/20 transition-all" />
-            <div className="flex items-center gap-3 mb-3">
-              <div className="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-                <Activity className="w-5 h-5" />
-              </div>
-              <span className="text-sm text-text-muted font-medium">Infrastructure Cost</span>
-            </div>
-            <div className="text-4xl font-bold text-emerald-400">
-              {stats.tokenUsage.totalCost}
-            </div>
-            <p className="text-xs text-text-muted mt-2">{stats.today.cost || '$0.0000'} spent today</p>
-          </div>
-
-          {/* Input Tokens */}
-          <div className="rounded-2xl p-6 relative overflow-hidden group border border-white/10" style={{ background: 'rgba(255,255,255,0.05)' }}>
-             <div className="flex items-center gap-3 mb-3 text-text-muted text-sm font-medium">
-               Input Tokens
-             </div>
-             <div className="text-2xl font-semibold opacity-80">
-               {stats.tokenUsage.totalInput.toLocaleString()}
-             </div>
-             <div className="mt-4 pt-4 border-t border-white/5 flex items-center justify-between text-xs">
-                <span>Output Tokens</span>
-                <span className="font-mono">{stats.tokenUsage.totalOutput.toLocaleString()}</span>
-             </div>
-          </div>
-
-          {/* Model info */}
-          <div className="rounded-2xl p-6 relative overflow-hidden group border border-white/10" style={{ background: 'rgba(255,255,255,0.05)' }}>
-             <div className="flex items-center gap-3 mb-3 text-text-muted text-sm font-medium">
-               Active LLM Model
-             </div>
-             <div className="text-xl font-semibold text-primary">
-               gpt-4o-mini
-             </div>
-             <div className="mt-4 pt-4 border-t border-white/5 text-[10px] text-text-muted">
-                Optimized for PR Chunk Analysis & RAG Context
-             </div>
-          </div>
-
-        </motion.div>
-
-        {/* ── Main Content Grid ──────────────────────────────────────────── */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-
-          {/* 7-Day Trend Chart */}
-          <motion.div {...fadeUp} transition={{ duration: 0.5, delay: 0.2 }} className="rounded-2xl p-6 lg:col-span-2 border border-white/10" style={{ background: 'rgba(255,255,255,0.05)' }}>
-            <div className="flex items-center justify-between mb-6">
-              <div className="flex items-center gap-2">
-                <TrendingUp className="w-5 h-5 text-primary" />
-                <h2 className="text-lg font-semibold" style={{ color: '#fff' }}>7-Day Issue Trend</h2>
-              </div>
-              <div className="flex items-center gap-3 text-xs text-text-muted">
-                <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-primary/80 inline-block" /> Issues</span>
-                <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-red-500/80 inline-block" /> Critical</span>
-              </div>
-            </div>
-            <div className="flex items-end gap-2 h-48">
-              {stats.daily.map((day, i) => (
-                <div key={day.date} className="flex-1 flex flex-col items-center gap-1">
+          <div className="flex items-end gap-2 h-48">
+            {stats.daily.map((day, i) => {
+              const barPct = day.issues > 0 ? Math.max((day.issues / maxDailyIssues) * 100, 6) : 0;
+              return (
+                <div key={day.date} className="flex-1 flex flex-col items-center gap-1.5 group">
                   <div className="w-full flex flex-col items-center justify-end h-40 relative">
-                    <motion.div
-                      initial={{ height: 0 }}
-                      animate={{ height: `${(day.issues / maxDailyIssues) * 100}%` }}
-                      transition={{ duration: 0.8, delay: i * 0.1, ease: [0.16, 1, 0.3, 1] }}
-                      className="w-full rounded-t-lg relative group cursor-pointer"
-                      style={{ background: 'linear-gradient(to top, rgba(79,70,229,0.6), rgba(79,70,229,0.3))' }}
-                    >
-                      {day.critical > 0 && (
-                        <motion.div
-                          initial={{ height: 0 }}
-                          animate={{ height: `${(day.critical / Math.max(day.issues, 1)) * 100}%` }}
-                          transition={{ duration: 0.6, delay: i * 0.1 + 0.3 }}
-                          className="absolute bottom-0 w-full rounded-t-lg"
-                          style={{ background: 'rgba(239,68,68,0.5)' }}
-                        />
-                      )}
-                      <div className="absolute -top-12 left-1/2 -translate-x-1/2 rounded-lg px-2.5 py-1.5 text-xs whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10 shadow-xl border border-white/10" style={{ background: '#121216' }}>
-                        <span className="font-medium" style={{ color: '#fff' }}>{day.issues} issues</span>
-                        {day.critical > 0 && <span className="text-red-400 ml-1">({day.critical} critical)</span>}
-                      </div>
-                    </motion.div>
+                    {barPct > 0 ? (
+                      <motion.div
+                        initial={{ height: 0 }}
+                        animate={{ height: `${barPct}%` }}
+                        transition={{ duration: 0.7, delay: i * 0.06 }}
+                        className="w-full rounded-t-lg relative bg-gradient-to-t from-primary/70 to-primary/35"
+                        title={`${day.date}: ${day.issues} issues (${day.critical} critical)`}
+                      >
+                        {day.critical > 0 && (
+                          <div
+                            className="absolute bottom-0 w-full rounded-t-lg bg-red-500/65"
+                            style={{ height: `${(day.critical / day.issues) * 100}%` }}
+                          />
+                        )}
+                      </motion.div>
+                    ) : (
+                      <div className="w-full h-1 rounded-full bg-white/10" title={`${day.date}: 0 issues`} />
+                    )}
+                    <div className="absolute -top-9 left-1/2 -translate-x-1/2 rounded-lg px-2 py-1 text-[11px] whitespace-nowrap opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-10 border border-white/10 bg-surface shadow-xl">
+                      {day.issues} issues{day.critical > 0 ? ` (${day.critical} crit)` : ''}
+                    </div>
                   </div>
-                  <span className="text-xs text-text-muted mt-1">
-                    {new Date(day.date + 'T00:00').toLocaleDateString('en-US', { weekday: 'short' })}
-                  </span>
+                  <span className="text-xs text-text-muted">{formatWeekdayShort(day.date)}</span>
                 </div>
-              ))}
-            </div>
-          </motion.div>
+              );
+            })}
+          </div>
+        </motion.div>
 
-          {/* Category Breakdown */}
-          <motion.div {...fadeUp} transition={{ duration: 0.5, delay: 0.3 }} className="rounded-2xl p-6 border border-white/10" style={{ background: 'rgba(255,255,255,0.05)' }}>
-            <div className="flex items-center gap-2 mb-6">
-              <BarChart3 className="w-5 h-5 text-indigo-400" />
-              <h2 className="text-lg font-semibold" style={{ color: '#fff' }}>By Category</h2>
-            </div>
+        <motion.div
+          {...fadeUp}
+          transition={{ duration: 0.45, delay: 0.2 }}
+          className="rounded-2xl p-6 border border-white/10 bg-white/5"
+        >
+          <div className="flex items-center gap-2 mb-6">
+            <BarChart3 className="w-5 h-5 text-indigo-400" />
+            <h2 className="text-lg font-semibold text-white">By Category</h2>
+          </div>
+          {stats.totalIssues === 0 ? (
+            <p className="text-sm text-text-muted text-center py-12">No issues recorded yet.</p>
+          ) : (
             <div className="space-y-3">
               {Object.entries(stats.byCategory)
                 .sort(([, a], [, b]) => b - a)
                 .map(([cat, count]) => {
                   const pct = Math.round((count / stats.totalIssues) * 100);
-                  const colorClass = categoryColors[cat] || 'text-gray-400 bg-gray-500/10';
                   return (
                     <div key={cat} className="space-y-1.5">
                       <div className="flex items-center justify-between text-sm">
-                        <span className={`flex items-center gap-2 px-2 py-0.5 rounded-md ${colorClass}`}>
+                        <span className={`inline-flex items-center gap-2 px-2 py-0.5 rounded-md ${categoryColors[cat] || 'text-gray-300 bg-gray-500/10'}`}>
                           {categoryIcons[cat]}
                           <span className="capitalize">{cat.replace('-', ' ')}</span>
                         </span>
-                        <span className="text-text-muted font-mono text-xs">{count} ({pct}%)</span>
+                        <span className="text-text-muted font-mono text-xs">
+                          {count} ({pct}%)
+                        </span>
                       </div>
-                      <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'rgba(255,255,255,0.05)' }}>
+                      <div className="h-1.5 rounded-full overflow-hidden bg-white/5">
                         <motion.div
                           initial={{ width: 0 }}
                           animate={{ width: `${pct}%` }}
-                          transition={{ duration: 1, delay: 0.5 }}
-                          className={`h-full rounded-full ${
-                            cat === 'security' ? 'bg-amber-500/70' :
-                            cat === 'bug' ? 'bg-red-500/70' :
-                            cat === 'performance' ? 'bg-yellow-500/70' :
-                            cat === 'quality' ? 'bg-indigo-500/70' :
-                            cat === 'testing' ? 'bg-cyan-500/70' :
-                            'bg-emerald-500/70'
-                          }`}
+                          transition={{ duration: 0.8 }}
+                          className={`h-full rounded-full ${categoryBarColor[cat] || 'bg-gray-400/70'}`}
                         />
                       </div>
                     </div>
                   );
                 })}
             </div>
-          </motion.div>
+          )}
+        </motion.div>
+      </div>
+
+      {/* Repo Leaderboard */}
+      <motion.div
+        {...fadeUp}
+        transition={{ duration: 0.45, delay: 0.25 }}
+        className="rounded-2xl p-6 border border-white/10 bg-white/5"
+      >
+        <div className="flex items-center gap-2 mb-5">
+          <Trophy className="w-5 h-5 text-amber-400" />
+          <h2 className="text-lg font-semibold text-white">Repository Leaderboard</h2>
+          <span className="ml-auto text-xs text-text-muted">Sorted by avg issues per PR</span>
         </div>
 
-        {/* ── Repo Leaderboard ───────────────────────────────────────────── */}
-        <motion.div {...fadeUp} transition={{ duration: 0.5, delay: 0.4 }} className="rounded-2xl p-6 border border-white/10" style={{ background: 'rgba(255,255,255,0.05)' }}>
-          <div className="flex items-center gap-2 mb-6">
-            <Trophy className="w-5 h-5 text-amber-400" />
-            <h2 className="text-lg font-semibold" style={{ color: '#fff' }}>Repository Leaderboard</h2>
-            <span className="ml-auto text-xs text-text-muted">Sorted by issues caught</span>
-          </div>
+        {stats.leaderboard.length === 0 ? (
+          <p className="text-sm text-text-muted text-center py-8">No reviewed repositories yet.</p>
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-text-muted text-xs uppercase tracking-wider" style={{ borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+                <tr className="text-text-muted text-xs uppercase tracking-wider border-b border-white/10">
                   <th className="text-left py-3 px-4 font-medium">#</th>
                   <th className="text-left py-3 px-4 font-medium">Repository</th>
                   <th className="text-center py-3 px-4 font-medium">PRs</th>
-                  <th className="text-center py-3 px-4 font-medium">Issues</th>
-                  <th className="text-center py-3 px-4 font-medium">🔴 Critical</th>
-                  <th className="text-center py-3 px-4 font-medium">🟠 High</th>
-                  <th className="text-right py-3 px-4 font-medium">Risk</th>
+                  <th className="text-center py-3 px-4 font-medium">Issues / PR</th>
+                  <th className="text-center py-3 px-4 font-medium">Critical</th>
+                  <th className="text-center py-3 px-4 font-medium">High</th>
+                  <th className="text-right py-3 px-4 font-medium">Avg Health</th>
                 </tr>
               </thead>
               <tbody>
                 {stats.leaderboard.map((repo, i) => {
-                  const riskScore = repo.critical * 10 + repo.high * 5 + (repo.issues - repo.critical - repo.high);
-                  const riskLevel = riskScore > 30 ? 'bg-red-500/20 text-red-400' : riskScore > 15 ? 'bg-amber-500/20 text-amber-400' : 'bg-emerald-500/20 text-emerald-400';
-                  const riskLabel = riskScore > 30 ? 'High' : riskScore > 15 ? 'Medium' : 'Low';
+                  const badge = getHealthBadge(repo.avgHealthScore);
                   return (
-                    <tr
-                      key={repo.repo}
-                      className="hover:bg-white/[0.02] transition-colors"
-                      style={{ borderBottom: '1px solid rgba(255,255,255,0.05)' }}
-                    >
+                    <tr key={repo.repo} className="hover:bg-white/[0.03] border-b border-white/5 transition-colors">
                       <td className="py-3.5 px-4 font-mono text-text-muted">{i + 1}</td>
-                      <td className="py-3.5 px-4">
-                        <span className="font-medium" style={{ color: '#fff' }}>{repo.repo}</span>
-                      </td>
+                      <td className="py-3.5 px-4 font-medium text-white">{repo.repo}</td>
                       <td className="py-3.5 px-4 text-center text-text-muted">{repo.prs}</td>
-                      <td className="py-3.5 px-4 text-center">
-                        <span className="font-semibold" style={{ color: '#fff' }}>{repo.issues}</span>
-                      </td>
-                      <td className="py-3.5 px-4 text-center">
-                        {repo.critical > 0 ? (
-                          <span className="text-red-400 font-medium">{repo.critical}</span>
-                        ) : (
-                          <span className="text-text-muted">0</span>
-                        )}
-                      </td>
-                      <td className="py-3.5 px-4 text-center">
-                        {repo.high > 0 ? (
-                          <span className="text-orange-400 font-medium">{repo.high}</span>
-                        ) : (
-                          <span className="text-text-muted">0</span>
-                        )}
-                      </td>
+                      <td className="py-3.5 px-4 text-center font-semibold text-white">{repo.issuesPerPr}</td>
+                      <td className="py-3.5 px-4 text-center text-red-400 font-medium">{repo.critical}</td>
+                      <td className="py-3.5 px-4 text-center text-orange-400 font-medium">{repo.high}</td>
                       <td className="py-3.5 px-4 text-right">
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${riskLevel}`}>
-                          {riskLabel}
-                          {riskScore > 15 && <ChevronUp className="w-3 h-3" />}
+                        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${badge.className}`}>
+                          {repo.avgHealthScore}/100
                         </span>
                       </td>
                     </tr>
@@ -417,33 +392,8 @@ export default function TeamHealth() {
               </tbody>
             </table>
           </div>
-        </motion.div>
-
-        {/* ── Live Banner ────────────────────────────────────────────────── */}
-        <motion.div 
-          {...fadeUp}
-          transition={{ duration: 0.5, delay: 0.5 }}
-          className="rounded-2xl p-8 text-center relative overflow-hidden border border-white/10"
-          style={{ background: 'rgba(255,255,255,0.05)' }}
-        >
-          <div className="absolute inset-0 bg-gradient-to-r from-primary/5 via-emerald-500/5 to-primary/5" />
-          <div className="relative">
-            <p className="text-text-muted mb-2 text-sm">Today's Impact</p>
-            <h2 className="text-3xl md:text-4xl font-bold tracking-tight mb-2" style={{ color: '#fff' }}>
-              MergeMind saved{' '}
-              <span className="text-emerald-400">
-                <AnimatedCounter value={stats.today.hoursSaved} duration={2500} />
-                {' '}hours
-              </span>
-              {' '}of manual review time today.
-            </h2>
-            <p className="text-text-muted">
-              Across {stats.today.prs} pull requests · {stats.today.issues} issues automatically identified
-            </p>
-          </div>
-        </motion.div>
-
-      </div>
+        )}
+      </motion.div>
     </div>
   );
 }

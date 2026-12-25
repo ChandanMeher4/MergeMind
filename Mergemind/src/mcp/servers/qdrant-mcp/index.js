@@ -1,90 +1,60 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import {
-  CallToolRequestSchema,
-  ListToolsRequestSchema,
-} from "@modelcontextprotocol/sdk/types.js";
-
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { zodSchemaToJsonSchema } from "../../shared/toolSchema.js";
 import { retrieveSimilarTool } from "./tools/retrieveSimilar.js";
 import { storeChunkTool } from "./tools/storeChunk.js";
 import { searchByRepoTool } from "./tools/searchByRepo.js";
 
+process.env.MCP_STDIO = "1";
+
 const server = new Server(
-  {
-    name: "qdrant-mcp",
-    version: "1.0.0",
-  },
-  {
-    capabilities: {
-      tools: {},
-    },
-  }
+  { name: "qdrant-mcp", version: "2.0.0" },
+  { capabilities: { tools: {} } }
 );
 
-const tools = [
-  retrieveSimilarTool,
-  storeChunkTool,
-  searchByRepoTool
-];
+const tools = [retrieveSimilarTool, storeChunkTool, searchByRepoTool];
 
-function zodToJsonSchema(zodSchema) {
-  if (!zodSchema || !zodSchema.shape) return { type: "object", properties: {} };
-  const shape = zodSchema.shape;
-  const properties = {};
-  const required = [];
-  
-  for (const [key, propSchema] of Object.entries(shape)) {
-    let type = "string";
-    let isOptional = propSchema.isOptional();
-    let def = isOptional ? propSchema._def.innerType._def : propSchema._def;
-    
-    if (def.typeName === "ZodNumber") type = "number";
-    if (def.typeName === "ZodBoolean") type = "boolean";
-    
-    properties[key] = {
-      type,
-      description: def.description || propSchema.description || ""
-    };
-    
-    if (!isOptional) {
-      required.push(key);
-    }
-  }
-  
-  return {
-    type: "object",
-    properties,
-    required
-  };
-}
-
-server.setRequestHandler(ListToolsRequestSchema, async () => {
-  return {
-    tools: tools.map(t => ({
-      name: t.name,
-      description: t.description,
-      inputSchema: zodToJsonSchema(t.schema)
-    })),
-  };
-});
+server.setRequestHandler(ListToolsRequestSchema, async () => ({
+  tools: tools.map((t) => ({
+    name: t.name,
+    description: t.description,
+    inputSchema: zodSchemaToJsonSchema(t.schema),
+  })),
+}));
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const tool = tools.find((t) => t.name === request.params.name);
   if (!tool) {
-    throw new Error(`Tool not found: ${request.params.name}`);
+    return {
+      isError: true,
+      content: [{ type: "text", text: `Tool not found: ${request.params.name}` }],
+    };
   }
 
-  const args = request.params.arguments || {};
-  return await tool.handler(args);
+  const parsed = tool.schema.safeParse(request.params.arguments || {});
+  if (!parsed.success) {
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: `Invalid arguments for ${tool.name}: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
+        },
+      ],
+    };
+  }
+
+  return tool.handler(parsed.data);
 });
 
 async function run() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error("qdrant-mcp server running on stdio");
+  console.error("[qdrant-mcp] running on stdio");
 }
 
 run().catch((error) => {
-  console.error("Server error:", error);
+  console.error("[qdrant-mcp] fatal:", error.message);
   process.exit(1);
 });

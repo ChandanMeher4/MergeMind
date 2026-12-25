@@ -1,269 +1,188 @@
 import axios from "axios";
-import dotenv from "dotenv";
+import { env } from "../config/env.js";
+import { encodeRepoPath, parsePositiveInt } from "../utils/validators.js";
+import { createLogger } from "../utils/logger.js";
 
-dotenv.config();
+const log = createLogger("GitHubService");
 
-export async function getPRDiff(repo, prNumber) {
+const githubHttp = axios.create({
+  baseURL: "https://api.github.com",
+  timeout: 20_000,
+  headers: {
+    "User-Agent": "MergeMind-Reviewer/2.0",
+    "X-GitHub-Api-Version": "2022-11-28",
+  },
+});
 
-  const url = `https://api.github.com/repos/${repo}/pulls/${prNumber}`;
-
-  const response = await axios.get(url, {
-    headers: {
-      Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
-      Accept: "application/vnd.github.v3.diff"
-    }
-  });
-
-  return response.data;
+function authHeaders(token, accept = "application/vnd.github.v3+json") {
+  const effectiveToken = token || env.githubToken;
+  if (!effectiveToken) {
+    throw new Error("No GitHub token available for this request");
+  }
+  return {
+    Authorization: `Bearer ${effectiveToken}`,
+    Accept: accept,
+  };
 }
 
-export async function postPRComment(repo, prNumber, body) {
-  const url = `https://api.github.com/repos/${repo}/issues/${prNumber}/comments`;
+function assertValidPr(repo, prNumber) {
+  const repoPath = encodeRepoPath(repo);
+  const pr = parsePositiveInt(prNumber);
+  if (!pr) throw new Error(`Invalid pull request number: ${String(prNumber)}`);
+  return { repoPath, pr };
+}
+
+export async function verifyUserRepoAccess(token, repoFullName) {
+  const repoPath = encodeRepoPath(repoFullName);
+  const res = await githubHttp.get(`/repos/${repoPath}`, {
+    headers: authHeaders(token),
+  });
+  return {
+    id: res.data.id,
+    full_name: res.data.full_name,
+    private: Boolean(res.data.private),
+    permissions: res.data.permissions || {},
+  };
+}
+
+export async function getUserRepos(token, { perPage = 100 } = {}) {
+  const res = await githubHttp.get("/user/repos", {
+    headers: authHeaders(token),
+    params: {
+      sort: "updated",
+      affiliation: "owner,collaborator,organization_member",
+      per_page: Math.min(100, Math.max(1, perPage)),
+    },
+  });
+
+  return (res.data || []).map((repo) => ({
+    id: repo.id,
+    name: repo.name,
+    full_name: repo.full_name,
+    private: Boolean(repo.private),
+    owner: {
+      login: repo.owner.login,
+      avatar_url: repo.owner.avatar_url,
+    },
+  }));
+}
+
+export async function getRepoPulls(token, repoFullName) {
+  const repoPath = encodeRepoPath(repoFullName);
+  const res = await githubHttp.get(`/repos/${repoPath}/pulls`, {
+    headers: authHeaders(token),
+    params: {
+      state: "open",
+      sort: "updated",
+      direction: "desc",
+      per_page: 50,
+    },
+  });
+
+  return (res.data || []).map((pr) => ({
+    id: pr.id,
+    number: pr.number,
+    title: pr.title,
+    state: pr.state,
+    head_sha: pr.head?.sha || null,
+    user: {
+      login: pr.user?.login || "unknown",
+      avatar_url: pr.user?.avatar_url || "",
+    },
+    created_at: pr.created_at,
+  }));
+}
+
+export async function getPRMetadata(repo, prNumber, token) {
+  const { repoPath, pr } = assertValidPr(repo, prNumber);
+  const res = await githubHttp.get(`/repos/${repoPath}/pulls/${pr}`, {
+    headers: authHeaders(token),
+  });
+  return {
+    title: res.data.title || "",
+    body: res.data.body || "",
+    state: res.data.state,
+    author: res.data.user?.login || "unknown",
+    baseBranch: res.data.base?.ref || "main",
+    headBranch: res.data.head?.ref || "",
+    headSha: res.data.head?.sha || "",
+    changedFiles: res.data.changed_files || 0,
+    additions: res.data.additions || 0,
+    deletions: res.data.deletions || 0,
+  };
+}
+
+export async function getPRDiff(repo, prNumber, token) {
+  const { repoPath, pr } = assertValidPr(repo, prNumber);
+  const res = await githubHttp.get(`/repos/${repoPath}/pulls/${pr}`, {
+    headers: authHeaders(token, "application/vnd.github.v3.diff"),
+    responseType: "text",
+    maxContentLength: 5 * 1024 * 1024,
+  });
+  return typeof res.data === "string" ? res.data : String(res.data || "");
+}
+
+export async function listPRChangedFiles(repo, prNumber, token) {
+  const { repoPath, pr } = assertValidPr(repo, prNumber);
+  const res = await githubHttp.get(`/repos/${repoPath}/pulls/${pr}/files`, {
+    headers: authHeaders(token),
+    params: { per_page: 100 },
+  });
+  return (res.data || []).map((file) => ({
+    filename: file.filename,
+    status: file.status,
+    changes: file.changes,
+    additions: file.additions,
+    deletions: file.deletions,
+  }));
+}
+
+export async function postPRComment(repo, prNumber, body, token) {
+  const { repoPath, pr } = assertValidPr(repo, prNumber);
   try {
-    await axios.post(
-      url,
+    const res = await githubHttp.post(
+      `/repos/${repoPath}/issues/${pr}/comments`,
       { body },
-      { 
-        headers: { 
-          Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
-          Accept: "application/vnd.github.v3+json"
-        } 
-      }
+      { headers: authHeaders(token) }
     );
+    return { id: res.data?.id, html_url: res.data?.html_url };
   } catch (error) {
-    console.error("❌ Failed to post GitHub comment:", error.response?.data || error.message);
+    log.error("Failed to post GitHub PR comment", {
+      repo,
+      prNumber: pr,
+      status: error.response?.status,
+      error: error.response?.data?.message || error.message,
+    });
     throw error;
   }
 }
 
-export async function postSummaryComment(repo, prNum, summary) {
-  const body = `
-## 📋 PR Summary
-
-${summary.map(bullet => `- ${bullet}`).join("\n")}
-`;
-
-  const url = `https://api.github.com/repos/${repo}/issues/${prNum}/comments`;
+/**
+ * Posts inline PR review comments attached to exact right-side added lines so
+ * GitHub renders native one-click "Commit suggestion" blocks.
+ */
+export async function postInlinePRReview(repo, prNumber, { commitId, comments, body }, token) {
+  if (!comments || comments.length === 0) return { posted: 0 };
+  const { repoPath, pr } = assertValidPr(repo, prNumber);
   try {
-    await axios.post(
-      url,
-      { body },
-      { 
-        headers: { 
-          Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
-          Accept: "application/vnd.github.v3+json"
-        } 
-      }
+    const res = await githubHttp.post(
+      `/repos/${repoPath}/pulls/${pr}/reviews`,
+      {
+        ...(commitId ? { commit_id: commitId } : {}),
+        event: "COMMENT",
+        body: body || "MergeMind inline code suggestions",
+        comments,
+      },
+      { headers: authHeaders(token) }
     );
+    return { posted: comments.length, reviewId: res.data?.id };
   } catch (error) {
-    if (error.response) {
-      console.error(`GitHub API Error: ${error.response.status} - ${JSON.stringify(error.response.data)}`);
-    } else {
-      console.error(`Error posting summary comment: ${error.message}`);
-    }
+    log.warn("Inline PR review rejected by GitHub; main summary comment remains posted", {
+      repo,
+      prNumber: pr,
+      status: error.response?.status,
+      error: error.response?.data?.message || error.message,
+    });
+    return { posted: 0, error: error.response?.data?.message || error.message };
   }
-}
-
-// services/githubService.js (or in your handler file)
-export function formatReviewComment(reviews, meta = {}) {
-  const { 
-    repo = "unknown/repo", 
-    prNumber = "?", 
-    reviewedAt = new Date().toISOString(),
-    prSummary = [],
-    tokenReport = null
-  } = meta;
-
-  const severityIcons = {
-    critical: "🔴",
-    high: "🟠",
-    medium: "🟡",
-    low: "🔵",
-    suggestion: "💡",
-  };
-
-  const categoryLabels = {
-    bug: "🐛 Bug",
-    security: "🔐 Security",
-    performance: "⚡ Performance",
-    quality: "✨ Quality",
-    testing: "🧪 Testing",
-    architecture: "🏗️ Architecture",
-    "best-practice": "📘 Best Practice",
-  };
-
-  const parseChunk = (chunk) => {
-    try {
-      const raw = typeof chunk === 'string' ? chunk : JSON.stringify(chunk);
-      const match = raw.match(/\[\s*\{[\s\S]*\}\s*\]/);
-      if (!match) return [];
-      const parsed = JSON.parse(match[0]);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch (err) {
-      console.warn("Failed to parse AI review JSON chunk in formatting.");
-      return [];
-    }
-  };
-
-  const allIssues = reviews.flatMap(parseChunk);
-
-  // ── Summary counts ────────────────────────────────────────────────────────
-  const counts = { critical: 0, high: 0, medium: 0, low: 0, suggestion: 0 };
-  allIssues.forEach((i) => { if (i.severity in counts) counts[i.severity]++; });
-  const totalIssues = allIssues.length;
-
-  const healthScore = totalIssues === 0 ? 100 : Math.max(0, Math.round(
-    100 - (counts.critical * 25 + counts.high * 15 + counts.medium * 8 + counts.low * 3 + counts.suggestion * 1)
-  ));
-
-  const healthBar = (() => {
-    const filled = Math.round(healthScore / 10);
-    return "█".repeat(filled) + "░".repeat(10 - filled);
-  })();
-
-  const healthLabel =
-    healthScore >= 90 ? "🟢 Excellent" :
-    healthScore >= 70 ? "🟡 Needs Work" :
-    healthScore >= 50 ? "🟠 Risky" :
-                        "🔴 Critical";
-
-  // ── Header ────────────────────────────────────────────────────────────────
-  const header = `# 🧠 MergeMind Review — \`${repo}#${prNumber}\`
-
-> Reviewed ${reviews.length} chunk${reviews.length !== 1 ? "s" : ""} · ${allIssues.length} issue${allIssues.length !== 1 ? "s" : ""} found · ${reviewedAt.slice(0, 10)}
-
----
-
-## 📊 Health Score
-
-\`${healthBar}\` **${healthScore}/100** — ${healthLabel}
-
-| 🔴 Critical | 🟠 High | 🟡 Medium | 🔵 Low | 💡 Suggestions |
-|:-----------:|:-------:|:---------:|:------:|:--------------:|
-| ${counts.critical} | ${counts.high} | ${counts.medium} | ${counts.low} | ${counts.suggestion} |
-
----`;
-
-  // ── PR Summary block ──────────────────────────────────────────────────────
-  const summaryBlock = prSummary.length > 0
-    ? `## 📋 PR Summary\n\n${prSummary.map((b) => `- ${b}`).join("\n")}\n\n---`
-    : "";
-
-  // ── Token stats block ─────────────────────────────────────────────────────
-  const tokenBlock = tokenReport
-    ? `## ⚡ Review Stats
-
-| Metric | Tokens |
-|--------|--------|
-| Summary Input | ${tokenReport.summary.input.toLocaleString()} |
-| Summary Output | ${tokenReport.summary.output.toLocaleString()} |
-${tokenReport.chunks.map((c) => `| Chunk ${c.chunk} Input | ${c.input.toLocaleString()} |`).join("\n")}
-${tokenReport.chunks.map((c) => `| Chunk ${c.chunk} Output | ${c.output.toLocaleString()} |`).join("\n")}
-| **Total Input** | **${tokenReport.total.input.toLocaleString()}** |
-| **Total Output** | **${tokenReport.total.output.toLocaleString()}** |
-| **Grand Total** | **${tokenReport.total.grand.toLocaleString()}** |
-| **Estimated Cost**| **${tokenReport.total.cost}** |
-
----`
-    : "";
-
-  // ── Early exit if clean ───────────────────────────────────────────────────
-  if (totalIssues === 0) {
-    return [
-      header,
-      summaryBlock,
-      `## ✅ No Issues Found\n\nThis diff looks clean across all ${reviews.length} chunk${reviews.length !== 1 ? "s" : ""}. Great work!`,
-      tokenBlock,
-      `*Generated by [MergeMind](https://github.com) · Model: gpt-4o-mini*`,
-    ].filter(Boolean).join("\n\n");
-  }
-
-  // ── Issues grouped by severity ────────────────────────────────────────────
-  const bySeverity = ["critical", "high", "medium", "low", "suggestion"].reduce((acc, sev) => {
-    acc[sev] = allIssues.filter((i) => i.severity === sev);
-    return acc;
-  }, {});
-
-  const severityBlocks = Object.entries(bySeverity)
-    .filter(([, issues]) => issues.length > 0)
-    .map(([severity, issues]) => {
-      const icon = severityIcons[severity];
-      const heading = `## ${icon} ${severity.charAt(0).toUpperCase() + severity.slice(1)} (${issues.length})`;
-
-      const issueItems = issues.map((issue, idx) => {
-        const catLabel = categoryLabels[issue.category] || issue.category;
-        const confidencePct = issue.confidence != null
-          ? `${(issue.confidence * 100).toFixed(0)}%`
-          : "N/A";
-        const lineRef = issue.line != null ? `Line ${issue.line}` : "General";
-        
-        const regressionTag = issue.regression ? " 🚨 **REGRESSION DETECTED**" : "";
-        const scoreInfo = issue.score ? `<br/>_Score: ${issue.score.overall}/100_` : "";
-
-        let block = `### ${idx + 1}. ${issue.title}${regressionTag}
-
-| Field | Detail |
-|-------|--------|
-| **Category** | ${catLabel} |
-| **Location** | \`${lineRef}\` |
-| **Confidence** | ${confidencePct}${scoreInfo} |
-
-**Problem**
-${issue.description}
-
-**Suggested Fix**
-${issue.suggestion}`;
-
-        // Render the AI-generated fix as a GitHub suggestion block (enables one-click "Apply")
-        if (issue.fix) {
-          block += `
-
-\`\`\`suggestion
-${issue.fix}
-\`\`\``;
-        }
-
-        return block;
-      }).join("\n\n---\n\n");
-
-      return `${heading}\n\n${issueItems}`;
-    })
-    .join("\n\n---\n\n");
-
-  // ── Per-chunk breakdown ───────────────────────────────────────────────────
-  const chunkBreakdown = reviews.map((chunk, i) => {
-    const issues = parseChunk(chunk);
-    if (issues.length === 0) return `- **Chunk ${i + 1}** — ✅ Clean`;
-
-    const pills = ["critical","high","medium","low","suggestion"]
-      .filter((s) => issues.some((iss) => iss.severity === s))
-      .map((s) => `${severityIcons[s]} ${issues.filter((iss) => iss.severity === s).length} ${s}`)
-      .join(" · ");
-
-    return `- **Chunk ${i + 1}** — ${pills}`;
-  }).join("\n");
-
-  // ── Full JSON collapsible ─────────────────────────────────────────────────
-  const fullJson = `<details>
-<summary>📦 Raw JSON Output</summary>
-
-\`\`\`json
-${JSON.stringify(allIssues, null, 2)}
-\`\`\`
-
-</details>`;
-
-  return [
-    header,
-    summaryBlock,
-    "## 🔍 Issues by Severity",
-    severityBlocks,
-    "---",
-    "## 📁 Chunk Breakdown",
-    chunkBreakdown,
-    "---",
-    tokenBlock,
-    fullJson,
-    `\n*Generated by [MergeMind](https://github.com) · Model: gpt-4o-mini*`,
-  ].join("\n\n");
 }

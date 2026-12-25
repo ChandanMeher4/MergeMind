@@ -1,73 +1,26 @@
-# 🎬 MergeMind — Live Hack Demo Script
+# MergeMind — Live Demo Script
 
-> **Total demo time: ~4 minutes.** Choreographed for maximum impact.
+> **Total demo time: ~4 minutes.**
 
----
+## Pre-Show Setup
 
-## 🔧 Pre-Show Setup (Before Judges Arrive)
+1. Start the backend (`cd Mergemind && npm start`) and frontend (`cd frontend && npm run dev`) — or use the hosted Vercel & Render deployments.
+2. Confirm `GET /healthz` shows `"status": "ok"` and your LLM provider configured.
+3. Open a test PR containing [demo_bad_code.js](demo_bad_code.js) (wait to trigger the review until presenting).
 
-1. **Start the backend:** `cd Mergemind && node src/server.js`
-2. **Start the frontend:** `cd frontend && npm run dev`
-3. **Start ngrok** (if not already running): `ngrok http 3000`
-4. **Open two browser windows side by side:**
-   - **Left:** GitHub — your test repo, PR tab open
-   - **Right:** `http://localhost:5173/team` — the Team Health dashboard
-5. **Create a branch & PR** with `demo/demo_bad_code.js` already committed:
-   ```bash
-   git checkout -b demo/bad-code
-   cp demo/demo_bad_code.js src/demo_bad_code.js
-   git add . && git commit -m "feat: add user registration module"
-   git push origin demo/bad-code
-   ```
-6. Open the PR on GitHub but **DO NOT trigger the review yet**.
+## Demo Walkthrough
 
----
+1. **The Hook (30s):** Explain how MergeMind automates first-pass security, bug, and performance reviews with repo-specific historical context.
+2. **Live Analysis Console (90s):** Open `/dashboard`, sign in with GitHub, pick the test repo and PR, and click **Trigger Analysis**. Narrate the real-time per-chunk logs, diff excerpts, severity-ranked `IssueCard` findings, and one-click **Copy Fix** button.
+3. **GitHub Review Output (30s):** Refresh the PR on GitHub to show the health score report, severity breakdown, and inline PR review suggestion comments on changed lines.
+4. **Team Health & History (60s):** Open `/team` for timezone-accurate 7-day trends, category breakdown, token/cost tracking, and repo leaderboard; open `/history` to filter past manual and webhook reviews.
+5. **Repo-Isolated RAG Memory (30s):** Highlight how Qdrant stores structured review findings scoped strictly per repository, excluding the current PR to flag recurring issues honestly without cross-repo leaks.
 
-## 🎥 The Demo (With Judges Watching)
-
-### Act 1 — The Hook (30 seconds)
-
-> **Say:** "Every engineering team reviews pull requests manually. It takes 30–45 minutes per PR, and humans miss security flaws 60% of the time. MergeMind is an AI code reviewer that catches what humans miss — and it learns your team's specific coding standards over time."
-
-### Act 2 — The Live Hack (90 seconds)
-
-1. **Switch to the MergeMind dashboard** (`/dashboard`)
-2. **Point at the green "Connected to Backend" dot** — "Our system is live and listening."
-3. **Select the repo and PR** from the dropdowns, then click **"Trigger Analysis"**
-4. > **Say:** "Watch the live analysis stream. MergeMind is splitting this PR into chunks and analyzing each one in real-time."
-5. **Narrate as results stream in:**
-   - "There's the first finding — a **critical** severity: hardcoded AWS credentials."
-   - "And an SQL injection vulnerability — this would have gone to production."
-   - "Notice it caught an N+1 query performance issue too."
-
-### Act 3 — The GitHub Comment (30 seconds)
-
-1. **Switch to GitHub** (left window) — refresh the PR page
-2. **Scroll to the MergeMind comment** — the beautifully formatted markdown table
-3. > **Say:** "This isn't just a notification. Look at the health score, the severity breakdown, and each issue has a concrete code fix that a developer can copy-paste directly."
-
-### Act 4 — The CTO View (60 seconds)
-
-1. **Switch to the Team Health tab** (`/team`) on the right window
-2. > **Say:** "MergeMind doesn't just help individual developers — it gives engineering managers real-time insights into their team's code quality and security blind spots."
-3. **Point out:**
-   - The animated counter: "MergeMind saved **14 hours** of manual review time today"
-   - The leaderboard: "We can see which repos have the most issues"
-   - The most common vulnerability: "Hardcoded secrets — that's an org-wide training gap"
-   - The 7-day trend: "Issues are trending down — which means the team is learning"
-
-### Act 5 — The RAG Flex (30 seconds)
-
-> **Say:** "Here's what makes MergeMind different from ChatGPT. We have a Qdrant vector database that stores every past review. When it sees MD5 hashing, it doesn't just flag it — it says: *'In PR #42, your team agreed to migrate to Argon2. Please update this.'* It learns your team's specific decisions and enforces them automatically."
-
----
-
-## 🎯 Key Talking Points (If Judges Ask Questions)
+## Key Technical Talking Points
 
 | Question | Answer |
-|----------|--------|
-| "Is this just a ChatGPT wrapper?" | "No. We use RAG with Qdrant to store and retrieve past review context. The AI learns your team's specific patterns." |
-| "What model do you use?" | "Llama 3.3 70B via Groq for fast inference. The prompt engineering is where the magic is." |
-| "How does it integrate?" | "GitHub webhook — zero config. Set the webhook URL and every PR gets reviewed automatically." |
-| "What about false positives?" | "Each finding has a confidence score. We order by severity and confidence so developers focus on what matters." |
-| "Can it fix the code?" | "Yes — each issue comes with a concrete code suggestion that developers can copy-paste." |
+|---|---|
+| "Which LLM does it use?" | Configured via `LLM_PROVIDER` / `LLM_MODEL` — defaults to OpenRouter `openai/gpt-4o-mini` (also supports OpenAI and Groq). |
+| "How is RAG isolated?" | Every Qdrant lookup enforces a keyword payload filter on `repo` plus a defense-in-depth payload check and excludes the active `prNumber`. |
+| "What about security?" | HMAC-SHA256 webhook verification, encrypted server-side OAuth sessions (no GitHub token in client JWT), OAuth `state` CSRF nonces, Helmet + CSP headers, rate limiting, and authenticated room-scoped WebSockets. |
+| "How do one-click fixes work?" | The hunk-aware diff chunker records exact added right-side line numbers and posts native GitHub PR review comments with `suggestion` blocks. |
